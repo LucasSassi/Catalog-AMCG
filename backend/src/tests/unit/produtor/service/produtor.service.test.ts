@@ -90,6 +90,13 @@ describe("Quando usar o ProdutorService", () => {
       { logo: { ...logoPadrao, url: "https://example.com/nova-logo.jpg" } },
       { fotos: [{ ...fotoPadrao, url: "https://example.com/nova-foto.jpg" }] },
       { contato: { telefone: "+5542988888888", email: "novo@example.com" } },
+      { municipioId: "Castro" },
+      { documento: { tipo: "CPF" as const, numero: "12345678901" } },
+      { registros: [{ tipo: "Outro" as const, tipoOutros: "Licença", numero: "LIC-123", dataValidade: new Date("2028-01-02") }] },
+      { endereco: { cep: "84165000", rua: "Rua Nova", bairro: "Rural", cidade: "Castro", estado: "PR" as const } },
+      { exibirEndereco: false },
+      { redesSociais: [{ tipo: "INSTAGRAM" as const, handle: "@fazenda" }] },
+      { site: "https://fazenda.example.com" },
     ])("Oculta perfil alterado até reaprovação: %j", async input => {
       const created = await service.create(buildInput());
       const approved = await service.update(created.id, { status: "APROVADO" });
@@ -105,6 +112,32 @@ describe("Quando usar o ProdutorService", () => {
       const approved = await service.update(created.id, { status: "APROVADO" });
       const edited = await service.update(created.id, { nomeEmpresa: ` ${created.nomeEmpresa} `, historia: ` ${created.historia} `, revisao: approved.revisao });
       expect(edited).toMatchObject({ status: "APROVADO", ativo: true });
+    });
+    it("Mantém a aprovação ao reenviar todo o perfil sem alterações", async () => {
+      const input = buildInput({
+        registros: [{ tipo: "SIM", numero: "SIM-123", dataEmissao: new Date("2025-01-02"), dataValidade: new Date("2028-01-02") }],
+        redesSociais: [{ tipo: "INSTAGRAM", handle: "@fazenda" }],
+        site: "https://fazenda.example.com",
+      });
+      const created = await service.create(input);
+      const approved = await service.update(created.id, { status: "APROVADO" });
+      const unchanged = await service.update(created.id, { ...input, banner: null, revisao: approved.revisao });
+      expect(unchanged).toMatchObject({ status: "APROVADO", ativo: true });
+    });
+    it("Remove site, redes e datas de registro e exige aprovação", async () => {
+      const created = await service.create(buildInput({
+        registros: [{ tipo: "SIM", numero: "SIM-123", dataValidade: new Date("2028-01-02") }],
+        redesSociais: [{ tipo: "FACEBOOK", handle: "fazenda" }],
+        site: "https://fazenda.example.com",
+      }));
+      const approved = await service.update(created.id, { status: "APROVADO" });
+      const edited = await service.update(created.id, {
+        registros: [{ tipo: "SIM", numero: "SIM-123" }], redesSociais: [], site: null, revisao: approved.revisao,
+      });
+      expect(edited).toMatchObject({ status: "ALTERADO", ativo: false, redesSociais: [] });
+      expect(edited.site).toBeUndefined();
+      expect(edited.registros[0].dataValidade).toBeUndefined();
+      expect(edited.camposAlterados).toEqual(expect.arrayContaining(["registros", "redesSociais", "site"]));
     });
     it("Impede publicação de conteúdo alterado na mesma operação", async () => {
       const created = await service.create(buildInput());
@@ -522,6 +555,16 @@ describe("Quando usar o ProdutorService", () => {
           documento: { tipo: "CPF", numero: "12345678901" },
         }),
       ).rejects.toMatchObject({ statusCode: 409 });
+    });
+    it("Deve impedir atualizar para registro de outro produtor", async () => {
+      const primeiro = await service.create(buildInput());
+      await service.create(buildInput({
+        documento: { tipo: "CPF", numero: "12345678901" },
+        registros: [{ tipo: "SIM", numero: "REG-OUTRO" }],
+      }));
+      await expect(service.update(primeiro.id, {
+        registros: [{ tipo: "SIM", numero: "REG-OUTRO" }],
+      })).rejects.toMatchObject({ statusCode: 409 });
     });
   });
 

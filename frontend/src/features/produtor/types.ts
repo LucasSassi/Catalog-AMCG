@@ -103,6 +103,22 @@ export interface CatalogProducer {
   site?: string
 }
 
+export interface ProfileResponse {
+  vinculado: boolean
+  produtor: Producer | null
+}
+
+export type UpdateOwnProducerInput = Partial<Pick<
+  Producer,
+  'nomeEmpresa' | 'municipioId' | 'documento' | 'registros' | 'contato' |
+  'endereco' | 'exibirEndereco' | 'historia' | 'fotos' | 'redesSociais'
+>> & {
+  revisao: number
+  logo?: ProducerFile | null
+  banner?: ProducerFile | null
+  site?: string | null
+}
+
 export interface ProducerCatalog {
   produtores: CatalogProducer[]
 }

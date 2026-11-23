@@ -233,7 +233,7 @@ export function PreRegistrationStep({
             },
           })
         } catch {
-          saveWarning = 'A conta foi criada e vinculada, mas não foi possível salvar as correções agora. Você poderá editá-las em Meu Perfil.'
+          saveWarning = 'O perfil foi vinculado, mas não foi possível salvar as correções agora. Você poderá editá-las em Meu perfil.'
           setProfileSaveWarning(saveWarning)
         }
       }
@@ -464,8 +464,10 @@ export function PreRegistrationStep({
       )}
       {reviewing && result?.produtor && (
         <form noValidate onSubmit={(e) => void confirm(e)} className="space-y-4 rounded-lg border p-4">
-          <h3 className="text-lg font-semibold">Revise seu cadastro e crie sua conta</h3>
-          <p>Corrija os dados do pré-cadastro e informe um e-mail e uma senha para acessar seu perfil posteriormente. Alterações no perfil passam pela aprovação da administração.</p>
+          <h3 className="text-lg font-semibold">{createAccountMode ? 'Revise seu cadastro e crie sua conta' : 'Revise seu cadastro e vincule à sua conta'}</h3>
+          <p>{createAccountMode
+            ? 'Corrija os dados do pré-cadastro e informe um e-mail e uma senha para acessar seu perfil posteriormente.'
+            : 'Confira os dados do pré-cadastro para vinculá-lo à conta em que você já entrou. Você poderá editar todas as informações em Meu perfil.'} Alterações no perfil passam pela aprovação da administração.</p>
           <label className="block">Nome do produtor<input required className="mt-1 block w-full rounded border p-3" value={producerName} onChange={(e) => setProducerName(e.target.value)} /></label>
           <label className="block">Descrição / história<textarea required rows={5} maxLength={2000} className="mt-1 block w-full rounded border p-3" value={history} onChange={(e) => setHistory(e.target.value)} /></label>
           <label className="block">
@@ -529,8 +531,8 @@ export function PreRegistrationStep({
       {notice && (
         <Modal title="Seu perfil foi vinculado" size="small" onClose={onLinked}>
           <p>
-            Encontramos seu cadastro anterior, criamos sua conta e vinculamos o
-            perfil. {profileSaveWarning || 'As alterações informadas serão analisadas pela administração.'}
+            Encontramos seu cadastro anterior e vinculamos o perfil à sua conta.
+            {' '}{profileSaveWarning || 'As alterações informadas serão analisadas pela administração.'}
           </p>
           <div className="mt-5">
             <Button onClick={onLinked}>Revisar meu perfil</Button>

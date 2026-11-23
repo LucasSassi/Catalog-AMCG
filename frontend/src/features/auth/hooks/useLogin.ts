@@ -34,7 +34,7 @@ export function useLogin() {
       if (requestError instanceof Error) {
         setError(requestError.message)
       } else {
-        setError('Não foi possível entrar no painel.')
+        setError('Não foi possível entrar na conta.')
       }
 
       return null

@@ -8,6 +8,7 @@ import { createRateLimiter } from "../middleware/rate-limit.middleware";
 import { Router, type Request, type RequestHandler } from "express";
 import { isValidObjectId } from "mongoose";
 import { z } from "zod";
+import { produtorEditableFields } from "./produtor.schemas";
 import {
   ConflictError,
   NotFoundError,
@@ -169,15 +170,7 @@ export function createContaController(
       const body = parse(
         z
           .object({
-            nomeEmpresa: z.string().optional(),
-            historia: z.string().optional(),
-            logo: file.nullable().optional(),
-            fotos: z.array(file).optional(),
-            banner: file.nullable().optional(),
-            contato: z
-              .object({ telefone: z.string(), email: z.string() })
-              .strict()
-              .optional(),
+            ...produtorEditableFields,
             revisao: z.number().int().min(0),
           })
           .strict(),

@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { apiRequest } from '../../shared/api/client'
-import { isAuthTokenValid, removeAuthToken } from '../../shared/api/auth-token'
+import { removeAuthToken } from '../../shared/api/auth-token'
+import { useSession } from '../../features/auth/session-context'
+import { updateMyProfile } from '../../features/produtor/api/producers'
 import { Button } from '../../shared/components/Button'
 import { Modal } from '../../shared/components/Modal'
 import { revealFirstInvalidField } from '../../shared/lib/form-validation'
@@ -13,55 +14,30 @@ import { ImageDropzone } from '../../features/produtor/components/ImageDropzone'
 import {
   IMAGE_CONTENT_TYPES,
   MAX_PRODUCER_PHOTOS,
+  AMCG_MUNICIPIOS,
+  BRAZILIAN_STATES,
+  DOCUMENT_TYPES,
+  REGISTRATION_TYPES,
+  SOCIAL_NETWORK_TYPES,
 } from '../../features/produtor/constants'
-import type { Producer } from '../../features/produtor/types'
+import type { Producer, ProducerDocument, ProducerRegistration } from '../../features/produtor/types'
 import { MyProducts } from './MyProductsPage'
 import { PreRegistrationStep } from './PreRegistrationStep'
-
-interface ProfileResponse {
-  vinculado: boolean
-  produtor: Producer | null
-}
 
 const inputClassName =
   'mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20'
 
 export function MyProfilePage() {
-  if (!isAuthTokenValid()) return <Navigate to="/minha-conta/login" replace />
+  const { authenticated, isAdmin } = useSession()
+  if (!authenticated) return <Navigate to="/minha-conta/login" replace />
+  if (isAdmin) return <Navigate to="/backoffice" replace />
   return <MyProfile />
 }
 
 function MyProfile() {
-  const [profile, setProfile] = useState<ProfileResponse | null>(null)
-  const [error, setError] = useState('')
-  const [key, setKey] = useState(0)
+  const { profile, error, reloadProfile: reload } = useSession()
   const [editing, setEditing] = useState(false)
   const navigate = useNavigate()
-
-  const reload = () => {
-    setProfile(null)
-    setKey((k) => k + 1)
-  }
-
-  useEffect(() => {
-    let current = true
-    apiRequest<ProfileResponse>('/api/minha-conta/perfil', {
-      authenticated: true,
-    })
-      .then((data) => {
-        if (current) {
-          setProfile(data)
-          setError('')
-        }
-      })
-      .catch((e) => {
-        if (current)
-          setError(e instanceof Error ? e.message : 'Falha ao carregar perfil')
-      })
-    return () => {
-      current = false
-    }
-  }, [key])
 
   const producer = profile?.produtor
 
@@ -183,7 +159,6 @@ function MyProfile() {
                 onClose={() => setEditing(false)}
                 onSaved={() => {
                   setEditing(false)
-                  reload()
                 }}
               />
             )}
@@ -478,8 +453,32 @@ function ProducerOwnerEdit({
   const [fotos, setFotos] = useState(producer.fotos)
   const [telefone, setTelefone] = useState(producer.contato.telefone)
   const [email, setEmail] = useState(producer.contato.email)
+  const [municipioId, setMunicipioId] = useState(producer.municipioId)
+  const [documento, setDocumento] = useState<ProducerDocument>({ ...producer.documento })
+  const [registros, setRegistros] = useState<ProducerRegistration[]>(
+    producer.registros.map((registro) => ({ ...registro })),
+  )
+  const [endereco, setEndereco] = useState({ ...producer.endereco })
+  const [exibirEndereco, setExibirEndereco] = useState(producer.exibirEndereco)
+  const [instagram, setInstagram] = useState(
+    producer.redesSociais.find((rede) => rede.tipo === 'INSTAGRAM')?.handle ?? '',
+  )
+  const [facebook, setFacebook] = useState(
+    producer.redesSociais.find((rede) => rede.tipo === 'FACEBOOK')?.handle ?? '',
+  )
+  const [site, setSite] = useState(producer.site ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { updateProducer } = useSession()
+
+  function updateRegistration(index: number, changes: Partial<ProducerRegistration>) {
+    setRegistros((current) => current.map((registro, position) => {
+      if (position !== index) return registro
+      const next = { ...registro, ...changes }
+      if (next.tipo !== 'Outro') delete next.tipoOutros
+      return next
+    }))
+  }
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -491,19 +490,33 @@ function ProducerOwnerEdit({
     setError('')
     setBusy(true)
     try {
-      await apiRequest('/api/minha-conta/perfil', {
-        method: 'PATCH',
-        authenticated: true,
-        body: {
+      const saved = await updateMyProfile({
           nomeEmpresa,
+          municipioId,
+          documento,
+          registros: registros.map((registro) => ({
+            ...registro,
+            dataEmissao: registro.dataEmissao || undefined,
+            dataValidade: registro.dataValidade || undefined,
+          })),
+          endereco,
+          exibirEndereco,
+          redesSociais: Array.from(new Set([
+            ...producer.redesSociais.map((rede) => rede.tipo),
+            ...SOCIAL_NETWORK_TYPES,
+          ])).flatMap((tipo) => {
+            const handle = (tipo === 'INSTAGRAM' ? instagram : facebook).trim()
+            return handle ? [{ tipo, handle }] : []
+          }),
+          site: site.trim() || null,
           historia,
           logo: logo[0] ?? null,
           banner: banner[0] ?? null,
           fotos,
           contato: { telefone, email },
           revisao: producer.revisao ?? 0,
-        },
       })
+      updateProducer(saved)
       onSaved()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao salvar perfil')
@@ -534,6 +547,16 @@ function ProducerOwnerEdit({
                 onChange={(e) => setNome(e.target.value)}
               />
             </label>
+            <OwnerField label="Município">
+              <select required className={inputClassName} value={municipioId}
+                onChange={(event) => setMunicipioId(event.target.value)}>
+                <option value="">Selecione o município</option>
+                {!AMCG_MUNICIPIOS.some((municipio) => municipio === municipioId) && municipioId && (
+                  <option value={municipioId}>{municipioId}</option>
+                )}
+                {AMCG_MUNICIPIOS.map((municipio) => <option key={municipio} value={municipio}>{municipio}</option>)}
+              </select>
+            </OwnerField>
             <label className="block text-sm font-semibold text-foreground">
               Descrição / história
               <textarea
@@ -548,6 +571,61 @@ function ProducerOwnerEdit({
                 {historia.length}/2000 caracteres
               </span>
             </label>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-extrabold uppercase tracking-wide text-text-muted">Documento e registros</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <OwnerField label="Tipo de documento">
+                <select required className={inputClassName} value={documento.tipo}
+                  onChange={(event) => setDocumento({ tipo: event.target.value as ProducerDocument['tipo'], numero: '' })}>
+                  {DOCUMENT_TYPES.map((tipo) => <option key={tipo} value={tipo}>{tipo === 'CAD_PRO' ? 'CAD/PRO' : tipo}</option>)}
+                </select>
+              </OwnerField>
+              <OwnerField label="Número do documento">
+                <input required className={inputClassName} value={documento.numero}
+                  onChange={(event) => setDocumento({ ...documento, numero: event.target.value })} />
+              </OwnerField>
+            </div>
+            {registros.map((registro, index) => (
+              <fieldset key={index} className="space-y-4 rounded-xl border border-slate-200 p-4">
+                <legend className="px-1 text-sm font-bold">Registro {index + 1}</legend>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <OwnerField label="Tipo de registro">
+                    <select required className={inputClassName} value={registro.tipo}
+                      onChange={(event) => updateRegistration(index, { tipo: event.target.value as ProducerRegistration['tipo'] })}>
+                      {REGISTRATION_TYPES.map((tipo) => <option key={tipo} value={tipo}>{tipo}</option>)}
+                    </select>
+                  </OwnerField>
+                  <OwnerField label="Número do registro">
+                    <input required className={inputClassName} value={registro.numero}
+                      onChange={(event) => updateRegistration(index, { numero: event.target.value })} />
+                  </OwnerField>
+                  {registro.tipo === 'Outro' && (
+                    <OwnerField label="Qual é o tipo de registro?">
+                      <input required className={inputClassName} value={registro.tipoOutros ?? ''}
+                        onChange={(event) => updateRegistration(index, { tipoOutros: event.target.value })} />
+                    </OwnerField>
+                  )}
+                  <OwnerField label="Data de emissão (opcional)">
+                    <input type="date" className={inputClassName} value={registro.dataEmissao?.slice(0, 10) ?? ''}
+                      onChange={(event) => updateRegistration(index, { dataEmissao: event.target.value })} />
+                  </OwnerField>
+                  <OwnerField label="Data de validade (opcional)">
+                    <input type="date" className={inputClassName} value={registro.dataValidade?.slice(0, 10) ?? ''}
+                      onChange={(event) => updateRegistration(index, { dataValidade: event.target.value })} />
+                  </OwnerField>
+                </div>
+                {registros.length > 1 && (
+                  <Button type="button" variant="secondary" onClick={() => setRegistros(registros.filter((_, position) => position !== index))}>
+                    Remover registro {index + 1}
+                  </Button>
+                )}
+              </fieldset>
+            ))}
+            <Button type="button" variant="secondary" onClick={() => setRegistros([...registros, { tipo: 'SIM', numero: '' }])}>
+              Adicionar registro
+            </Button>
           </div>
 
           <div className="space-y-5">
@@ -588,6 +666,8 @@ function ProducerOwnerEdit({
               <input
                 required
                 type="tel"
+                pattern="\+[1-9][0-9]{7,14}"
+                title="Use o código do país e somente números após +. Exemplo: +5542999999999"
                 className={inputClassName}
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
@@ -606,6 +686,50 @@ function ProducerOwnerEdit({
                 onChange={(e) => setEmail(e.target.value)}
               />
             </label>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-extrabold uppercase tracking-wide text-text-muted">Endereço</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {([
+                ['cep', 'CEP'], ['rua', 'Rua / endereço'], ['bairro', 'Bairro'], ['cidade', 'Cidade'],
+              ] as const).map(([field, label]) => (
+                <OwnerField key={field} label={label}>
+                  <input required className={inputClassName} value={endereco[field]}
+                    inputMode={field === 'cep' ? 'numeric' : undefined}
+                    pattern={field === 'cep' ? '[0-9]{5}-?[0-9]{3}' : undefined}
+                    maxLength={field === 'cep' ? 9 : undefined}
+                    onChange={(event) => setEndereco({ ...endereco, [field]: event.target.value })} />
+                </OwnerField>
+              ))}
+              <OwnerField label="UF">
+                <select required className={inputClassName} value={endereco.estado}
+                  onChange={(event) => setEndereco({ ...endereco, estado: event.target.value })}>
+                  {BRAZILIAN_STATES.map((estado) => <option key={estado} value={estado}>{estado}</option>)}
+                </select>
+              </OwnerField>
+            </div>
+            <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+              <input type="checkbox" checked={exibirEndereco} className="h-5 w-5 accent-primary"
+                onChange={(event) => setExibirEndereco(event.target.checked)} />
+              Autorizo exibir meu endereço no catálogo
+            </label>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-extrabold uppercase tracking-wide text-text-muted">Redes sociais e site</h3>
+            <OwnerField label="Instagram (opcional)">
+              <input className={inputClassName} value={instagram} placeholder="@seuperfil"
+                onChange={(event) => setInstagram(event.target.value)} />
+            </OwnerField>
+            <OwnerField label="Facebook (opcional)">
+              <input className={inputClassName} value={facebook} placeholder="Seu perfil ou página"
+                onChange={(event) => setFacebook(event.target.value)} />
+            </OwnerField>
+            <OwnerField label="Site (opcional)">
+              <input type="url" className={inputClassName} value={site} placeholder="https://exemplo.com.br"
+                onChange={(event) => setSite(event.target.value)} />
+            </OwnerField>
           </div>
 
           <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -631,4 +755,8 @@ function ProducerOwnerEdit({
       </form>
     </Modal>
   )
+}
+
+function OwnerField({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="block text-sm font-semibold text-foreground">{label}{children}</label>
 }

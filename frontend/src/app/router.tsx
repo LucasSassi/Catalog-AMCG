@@ -8,19 +8,13 @@ import {
   Route,
   Routes,
 } from 'react-router-dom'
-import {
-  isAdminAuthToken,
-  isAuthTokenValid,
-  removeAuthToken,
-} from '../shared/api/auth-token'
+import { useSession } from '../features/auth/session-context'
 import { BannersPage } from '../pages/backoffice/BannersPage'
 import { DestaquesPage } from '../pages/backoffice/DestaquesPage'
-import { LoginPage } from '../pages/backoffice/LoginPage'
 import { ProducersReviewPage } from '../pages/backoffice/ProducersReviewPage'
 import { ProductsReviewPage } from '../pages/backoffice/ProductsReviewPage'
 import { AboutPage } from '../pages/catalog/AboutPage'
 import { CatalogPage } from '../pages/catalog/CatalogPage'
-import { InscriptionPage } from '../pages/catalog/InscriptionPage'
 import { ProducerDetailPage } from '../pages/catalog/ProducerDetailPage'
 import { ProductDetailPage } from '../pages/catalog/ProductDetailPage'
 import { ProducersPage } from '../pages/catalog/ProducersPage'
@@ -28,14 +22,9 @@ import { BackofficeLayout } from './BackofficeLayout'
 import { CatalogLayout } from './CatalogLayout'
 
 function ProtectedRoute() {
-  if (!isAuthTokenValid()) {
-    removeAuthToken()
-    return <Navigate to="/backoffice/login" replace />
-  }
-
-  if (!isAdminAuthToken()) {
-    return <Navigate to="/backoffice/login" replace />
-  }
+  const { authenticated, isAdmin } = useSession()
+  if (!authenticated) return <Navigate to="/minha-conta/login" replace />
+  if (!isAdmin) return <Navigate to="/minha-conta/perfil" replace />
 
   return <Outlet />
 }
@@ -56,10 +45,10 @@ export function AppRouter() {
             path="minha-conta/produtos"
             element={<Navigate to="/minha-conta/perfil" replace />}
           />
-          <Route path="inscricao" element={<InscriptionPage />} />
+          <Route path="inscricao" element={<Navigate to="/minha-conta/login" replace />} />
         </Route>
 
-        <Route path="/backoffice/login" element={<LoginPage />} />
+        <Route path="/backoffice/login" element={<Navigate to="/minha-conta/login" replace />} />
 
         <Route element={<ProtectedRoute />}>
           <Route element={<BackofficeLayout />}>

@@ -108,8 +108,11 @@ it("Permite alterar perfil próprio com revisão e autoria", async () => {
 });
 it.each([
   { status: "APROVADO", revisao: 3 },
+  { ativo: true, revisao: 3 },
+  { destaque: true, revisao: 3 },
+  { motivoRejeicao: "Apagar rejeição", revisao: 3 },
+  { autorId: "outro", revisao: 3 },
   { produtorId: "outro", revisao: 3 },
-  { documento: { tipo: "CPF", numero: "12345678901" }, revisao: 3 },
   { nomeEmpresa: "Sem revisão" },
 ])("Rejeita alteração indevida: %j", async (body) => {
   jest
@@ -161,17 +164,76 @@ it("Restringe aprovação de perfis a administradores", async () => {
     ).status,
   ).toBe(403);
 });
-it("Exige autenticação para consultar pré-cadastro ou perfil", async () => {
+it("Exige autenticação para acessar, editar ou vincular o perfil", async () => {
   expect((await request(app()).get("/api/minha-conta/perfil")).status).toBe(
     401,
   );
   expect(
     (
       await request(app())
-        .post("/api/minha-conta/pre-cadastro/consultar")
-        .send({ tipo: "CPF", numero: "12345678901" })
+        .post("/api/minha-conta/pre-cadastro/confirmar")
+        .send({ confirmacaoToken: "token" })
     ).status,
   ).toBe(401);
+  expect((await request(app()).patch("/api/minha-conta/perfil")
+    .send({ nomeEmpresa: "Novo", revisao: 3 })).status).toBe(401);
+});
+
+it("Aceita todos os dados cadastrais e preserva vínculo e autoria", async () => {
+  jest.spyOn(UsuarioModel, "findById").mockResolvedValue({ id: userId, produtorId: producerId } as never);
+  producerUpdate.mockResolvedValue({ id: producerId, status: "ALTERADO", ativo: false });
+  const body = {
+    nomeEmpresa: "Fazenda Nova",
+    municipioId: "Castro",
+    documento: { tipo: "CAD_PRO", numero: "CAD-98765" },
+    registros: [{ tipo: "Outro", tipoOutros: "Licença municipal", numero: "LIC-123", dataEmissao: "2025-01-02", dataValidade: "2028-01-02" }],
+    contato: { telefone: "+5542988888888", email: "novo@example.com" },
+    endereco: { cep: "84165-000", rua: "Estrada Nova", bairro: "Rural", cidade: "Castro", estado: "PR" },
+    exibirEndereco: false,
+    historia: "História revisada",
+    logo: null, banner: null, fotos: [],
+    redesSociais: [{ tipo: "INSTAGRAM", handle: "@fazendanova" }],
+    site: "https://fazenda.example.com",
+    revisao: 3,
+  };
+  const response = await request(app()).patch("/api/minha-conta/perfil")
+    .set("Authorization", token()).send(body);
+  expect(response.status).toBe(200);
+  expect(producerUpdate).toHaveBeenCalledWith(producerId, {
+    ...body, autorId: userId,
+    endereco: { ...body.endereco, cep: "84165000" },
+    registros: [{ ...body.registros[0], dataEmissao: new Date("2025-01-02"), dataValidade: new Date("2028-01-02") }],
+  });
+});
+
+it("Permite limpar site, redes e datas opcionais dos registros", async () => {
+  jest.spyOn(UsuarioModel, "findById").mockResolvedValue({ id: userId, produtorId: producerId } as never);
+  producerUpdate.mockResolvedValue({ id: producerId });
+  const body = { site: null, redesSociais: [], registros: [{ tipo: "SIM", numero: "SIM-123" }], revisao: 3 };
+  const response = await request(app()).patch("/api/minha-conta/perfil")
+    .set("Authorization", token()).send(body);
+  expect(response.status).toBe(200);
+  expect(producerUpdate).toHaveBeenCalledWith(producerId, { ...body, autorId: userId });
+});
+
+it.each([
+  { documento: { tipo: "INVALIDO", numero: "123" } },
+  { registros: [] },
+  { registros: [{ tipo: "Outro", numero: "123" }] },
+  { registros: [{ tipo: "SIM", numero: "123", dataEmissao: "inválida" }] },
+  { contato: { telefone: "42999999999", email: "contato@example.com" } },
+  { contato: { telefone: "+5542999999999", email: "inválido" } },
+  { endereco: { cep: "123", rua: "Rua", bairro: "Centro", cidade: "Castro", estado: "PR" } },
+  { endereco: { cep: "84165000", rua: "Rua", bairro: "Centro", cidade: "Castro", estado: "XX" } },
+  { redesSociais: [{ tipo: "INSTAGRAM", handle: "um" }, { tipo: "INSTAGRAM", handle: "dois" }] },
+  { site: "site inválido" },
+  { exibirEndereco: "sim" },
+])("Rejeita dados inválidos no perfil completo: %j", async (fields) => {
+  jest.spyOn(UsuarioModel, "findById").mockResolvedValue({ id: userId, produtorId: producerId } as never);
+  const response = await request(app()).patch("/api/minha-conta/perfil")
+    .set("Authorization", token()).send({ ...fields, revisao: 3 });
+  expect(response.status).toBe(400);
+  expect(producerUpdate).not.toHaveBeenCalled();
 });
 
 it("Aceita salvar perfil sem logo e sem fotos", async () => {

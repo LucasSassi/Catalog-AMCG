@@ -67,7 +67,7 @@ export function LoginForm({
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : undefined}
           className={`min-h-12 w-full rounded-[10px] border bg-white px-3.5 text-[15px] text-text focus:border-primary ${fieldBorder}`}
-          placeholder="nome@amcg.com.br"
+          placeholder="nome@email.com"
         />
       </label>
 

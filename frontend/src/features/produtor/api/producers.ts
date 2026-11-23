@@ -5,7 +5,21 @@ import type {
   Producer,
   ProducerCatalog,
   ProducerStatus,
+  ProfileResponse,
+  UpdateOwnProducerInput,
 } from '../types'
+
+export function getMyProfile(): Promise<ProfileResponse> {
+  return apiRequest('/api/minha-conta/perfil', { authenticated: true })
+}
+
+export function updateMyProfile(input: UpdateOwnProducerInput): Promise<Producer> {
+  return apiRequest('/api/minha-conta/perfil', {
+    method: 'PATCH',
+    authenticated: true,
+    body: input,
+  })
+}
 
 export type ProducerListFilter = ProducerStatus | 'TODOS'
 

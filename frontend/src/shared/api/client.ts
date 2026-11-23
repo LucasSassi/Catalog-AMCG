@@ -1,6 +1,6 @@
 import { getAuthToken, removeAuthToken } from './auth-token'
 
-const LOGIN_PATH = '/backoffice/login'
+const LOGIN_PATH = '/minha-conta/login'
 
 interface ApiErrorResponse {
   error: string
@@ -53,7 +53,7 @@ export async function apiRequest<T>(
   if (!response.ok) {
     if (options.authenticated && response.status === 401) {
       removeAuthToken()
-      window.location.assign(window.location.pathname.startsWith('/backoffice') ? LOGIN_PATH : '/minha-conta/login')
+      window.location.assign(LOGIN_PATH)
     }
 
     throw new ApiError(await readErrorMessage(response), response.status)

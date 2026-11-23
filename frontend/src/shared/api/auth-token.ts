@@ -1,6 +1,7 @@
 import type { AuthUserRole } from '../../features/auth/types'
 
 const AUTH_TOKEN_KEY = 'catalog-amcg:auth-token'
+export const AUTH_CHANGED_EVENT = 'catalog-amcg:auth-changed'
 
 interface JwtPayload {
   exp?: number
@@ -20,18 +21,21 @@ export function getAuthToken(): string | null {
  * navegador ("Manter conectado" desmarcado).
  */
 export function setAuthToken(token: string, persist = true): void {
-  removeAuthToken()
+  localStorage.removeItem(AUTH_TOKEN_KEY)
+  sessionStorage.removeItem(AUTH_TOKEN_KEY)
 
   if (persist) {
     localStorage.setItem(AUTH_TOKEN_KEY, token)
   } else {
     sessionStorage.setItem(AUTH_TOKEN_KEY, token)
   }
+  window.dispatchEvent(new Event(AUTH_CHANGED_EVENT))
 }
 
 export function removeAuthToken(): void {
   localStorage.removeItem(AUTH_TOKEN_KEY)
   sessionStorage.removeItem(AUTH_TOKEN_KEY)
+  window.dispatchEvent(new Event(AUTH_CHANGED_EVENT))
 }
 
 export function hasAuthToken(): boolean {
@@ -77,6 +81,12 @@ export function getAuthTokenEmail(): string | null {
 
 export function isAdminAuthToken(): boolean {
   return getAuthTokenRole() === 'admin'
+}
+
+export function getAuthTokenExpiresAt(): number | null {
+  const token = getAuthToken()
+  const exp = token ? parseJwtPayload(token)?.exp : undefined
+  return typeof exp === 'number' ? exp * 1000 : null
 }
 
 function parseJwtPayload(token: string): JwtPayload | null {
