@@ -104,7 +104,16 @@ Edite os arquivos em `frontend/` e `backend/` no VS Code. Os containers recarreg
 docker compose -f docker-compose.dev.yml up
 ```
 
-Use `--build` de novo só se mudou `package.json`, Dockerfile ou lockfile.
+Use `--build` de novo se mudou o Dockerfile. Se mudou `package.json` ou o lockfile, o `--build` não basta: veja o aviso abaixo.
+
+> **Atenção:** no desenvolvimento, os `node_modules` do backend e do frontend ficam em volumes do Docker (`backend_node_modules` e `frontend_node_modules`), que **não são atualizados sozinhos** quando as dependências mudam, nem com `up --build`. Sintoma: depois de baixar uma branch que mudou `package.json`/`package-lock.json`, o backend cai com `Cannot find module '<pacote>'` e o catálogo mostra "O servidor está indisponível no momento". Para corrigir, com o compose de desenvolvimento no ar:
+>
+> ```bash
+> docker compose -f docker-compose.dev.yml exec backend npm ci
+> docker compose -f docker-compose.dev.yml restart backend
+> ```
+>
+> Faça o mesmo com `frontend` quando as dependências do frontend mudarem.
 
 ### Primeiro acesso: criar o administrador
 
