@@ -1,10 +1,12 @@
 import { reviewStatusFilter } from "../../../domain/common/review-status";
 import { Types, type PipelineStage } from "mongoose";
 import { PRODUTOR_COLLECTION } from "../../../domain/produtor/entity/produtor.constants";
+import { isCategoriaProduto } from "../../../domain/produto/entity/produto.constants";
 import type { IProdutoRepositoryRead } from "../../../domain/produto/repository/produto.repository.read";
 import type {
   CatalogoCursorFiltros,
   CatalogoCursorPage,
+  CatalogoResumo,
   CatalogoSimilaresSorteioFiltros,
   ListarProdutosFiltros,
   Produto,
@@ -306,5 +308,65 @@ export class ProdutoRepositoryRead implements IProdutoRepositoryRead {
       ativo: true,
       status: "APROVADO",
     }).exec();
+  }
+
+  async getCatalogResumo(): Promise<CatalogoResumo> {
+    const pipeline: PipelineStage[] = [
+      ...buildCatalogFilterStages({ pageSize: 1 }),
+      {
+        $facet: {
+          totais: [
+            {
+              $group: {
+                _id: null,
+                produtos: { $sum: 1 },
+                produtores: { $addToSet: "$produtorId" },
+                municipios: {
+                  $addToSet: {
+                    $trim: {
+                      input: { $ifNull: ["$produtorDoc.endereco.cidade", ""] },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                produtos: 1,
+                produtores: { $size: "$produtores" },
+                municipios: {
+                  $size: {
+                    $filter: {
+                      input: "$municipios",
+                      cond: { $ne: ["$$this", ""] },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+          categorias: [
+            { $group: { _id: "$categoria", total: { $sum: 1 } } },
+            { $sort: { total: -1, _id: 1 } },
+          ],
+        },
+      },
+    ];
+
+    const [resultado] = await ProdutoModel.aggregate<{
+      totais: Array<{ produtos: number; produtores: number; municipios: number }>;
+      categorias: Array<{ _id: string; total: number }>;
+    }>(pipeline).exec();
+    const totais = resultado?.totais[0];
+
+    return {
+      produtos: totais?.produtos ?? 0,
+      produtores: totais?.produtores ?? 0,
+      municipios: totais?.municipios ?? 0,
+      categorias: (resultado?.categorias ?? [])
+        .map((categoria) => categoria._id)
+        .filter(isCategoriaProduto),
+    };
   }
 }

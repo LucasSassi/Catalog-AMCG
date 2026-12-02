@@ -5,6 +5,7 @@ import type {
   CatalogoDoProdutorProdutos,
   CatalogoFiltros,
   CatalogoProdutos,
+  CatalogoResumo,
   CatalogoSimilaresFiltros,
   CatalogoSimilaresProdutos,
   CadastrarProdutoInput,
@@ -18,6 +19,7 @@ export interface IProdutoService {
   createForPendingProducer(input: CadastrarProdutoInput): Promise<Produto>;
   listCatalog(filtros?: CatalogoFiltros): Promise<CatalogoProdutos>;
   listDestaques(): Promise<CatalogoDestaquesProdutos>;
+  getCatalogResumo(): Promise<CatalogoResumo>;
   listSimilares(
     filtros: CatalogoSimilaresFiltros,
   ): Promise<CatalogoSimilaresProdutos>;

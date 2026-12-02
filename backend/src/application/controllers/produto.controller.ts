@@ -258,6 +258,18 @@ export function createProdutoController(
   );
 
   router.get(
+    "/catalogo/resumo",
+    async (_request: Request, response: Response, next: NextFunction) => {
+      try {
+        const resumo = await produtoService.getCatalogResumo();
+        response.status(200).json(resumo);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get(
     "/catalogo/similares",
     async (request: Request, response: Response, next: NextFunction) => {
       try {

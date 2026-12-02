@@ -424,6 +424,125 @@ describe("Quando usar o ProdutoService", () => {
     });
   });
 
+  describe("Quando obter o resumo do catálogo público", () => {
+    async function seedProdutorAprovadoEm(
+      cidade: string,
+      sufixo: string,
+    ): Promise<string> {
+      const produtor = await produtorService.create(
+        buildProdutorInput({
+          nomeEmpresa: `Produtor ${sufixo}`,
+          documento: { tipo: "CNPJ", numero: `987654320001${sufixo}` },
+          registros: [{ tipo: "SIM", numero: `REG-${sufixo}` }],
+          endereco: { ...buildProdutorInput().endereco, cidade },
+        }),
+      );
+      const aprovado = await produtorService.update(produtor.id, {
+        status: "APROVADO",
+      });
+      return aprovado.id;
+    }
+
+    async function seedProdutoAprovado(
+      produtorId: string,
+      numeroRegistro: string,
+      overrides: Partial<CadastrarProdutoInput> = {},
+    ): Promise<void> {
+      const produto = await service.create(
+        buildInput(produtorId, {
+          registros: [{ tipo: "SELO ARTE", numero: numeroRegistro }],
+          ...overrides,
+        }),
+      );
+      await service.update(produto.id, { status: "APROVADO" });
+    }
+
+    it("Deve contar apenas produtos visíveis e ignorar os de produtor inativo", async () => {
+      const castroId = await seedProdutorAprovadoEm("Castro", "01");
+      const inativoId = await seedProdutorAprovadoEm("Carambeí", "02");
+
+      await seedProdutoAprovado(produtorAprovadoId, "RES-001");
+      await seedProdutoAprovado(produtorAprovadoId, "RES-002");
+      await seedProdutoAprovado(produtorAprovadoId, "RES-003", {
+        categoria: "QUEIJOS_E_LACTEOS",
+      });
+      await seedProdutoAprovado(castroId, "RES-004", {
+        categoria: "MEL_E_DERIVADOS",
+      });
+      await seedProdutoAprovado(castroId, "RES-005", {
+        categoria: "PANIFICADOS",
+      });
+      await seedProdutoAprovado(inativoId, "RES-006", {
+        categoria: "EMBUTIDOS_E_DEFUMADOS",
+      });
+      await service.create(
+        buildInput(produtorAprovadoId, {
+          categoria: "CONSERVAS",
+          registros: [{ tipo: "SELO ARTE", numero: "RES-007" }],
+        }),
+      );
+      await produtorRepository.update(inativoId, { ativo: false });
+
+      const resumo = await service.getCatalogResumo();
+
+      expect(resumo).toEqual({
+        produtos: 5,
+        produtores: 2,
+        municipios: 2,
+        categorias: ["MEL_E_DERIVADOS", "PANIFICADOS", "QUEIJOS_E_LACTEOS"],
+      });
+    });
+
+    it("Deve retornar zeros quando o catálogo estiver vazio", async () => {
+      expect(await service.getCatalogResumo()).toEqual({
+        produtos: 0,
+        produtores: 0,
+        municipios: 0,
+        categorias: [],
+      });
+    });
+
+    it("Deve reaproveitar o resumo por alguns minutos", async () => {
+      const getResumo = jest.spyOn(produtoRepository, "getCatalogResumo");
+      const agora = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+
+      try {
+        await service.getCatalogResumo();
+        await seedProdutoAprovado(produtorAprovadoId, "RES-010");
+        const emCache = await service.getCatalogResumo();
+
+        expect(emCache.produtos).toBe(0);
+        expect(getResumo).toHaveBeenCalledTimes(1);
+
+        agora.mockReturnValue(1_000_000 + 5 * 60 * 1000 + 1);
+        const atualizado = await service.getCatalogResumo();
+
+        expect(atualizado.produtos).toBe(1);
+        expect(getResumo).toHaveBeenCalledTimes(2);
+      } finally {
+        agora.mockRestore();
+      }
+    });
+
+    it("Deve consultar o resumo uma única vez em requisições simultâneas", async () => {
+      const getResumo = jest.spyOn(produtoRepository, "getCatalogResumo");
+
+      await Promise.all([service.getCatalogResumo(), service.getCatalogResumo()]);
+
+      expect(getResumo).toHaveBeenCalledTimes(1);
+    });
+
+    it("Deve consultar o resumo de novo depois de uma falha", async () => {
+      const getResumo = jest
+        .spyOn(produtoRepository, "getCatalogResumo")
+        .mockRejectedValueOnce(new Error("falha no banco"));
+
+      await expect(service.getCatalogResumo()).rejects.toThrow("falha no banco");
+      expect((await service.getCatalogResumo()).produtos).toBe(0);
+      expect(getResumo).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("Quando buscar o detalhe do catálogo público", () => {
     it("Deve retornar fotos, registros, SIM, logo do produtor e premiações sem comprovante", async () => {
       const produto = await service.create(

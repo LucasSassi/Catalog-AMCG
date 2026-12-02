@@ -118,6 +118,13 @@ export interface ProductCatalog {
   hasNext: boolean
 }
 
+export interface CatalogSummary {
+  produtos: number
+  produtores: number
+  municipios: number
+  categorias: ProductCategory[]
+}
+
 export interface FeaturedProductsResponse {
   produtos: CatalogProduct[]
 }

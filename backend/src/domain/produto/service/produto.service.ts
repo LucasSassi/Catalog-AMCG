@@ -36,6 +36,7 @@ import type {
   CatalogoDoProdutorProdutos,
   CatalogoFiltros,
   CatalogoProdutos,
+  CatalogoResumo,
   CatalogoSimilaresFiltros,
   CatalogoSimilaresProdutos,
   CadastrarProdutoInput,
@@ -55,6 +56,7 @@ const SIMILARES_QUANTIDADE = 3;
 const DO_PRODUTOR_DEFAULT_PAGE_SIZE = 3;
 const DO_PRODUTOR_MAX_PAGE_SIZE = 10;
 const MUNICIPIOS_CACHE_TTL_MS = 5 * 60 * 1000;
+const RESUMO_CACHE_TTL_MS = 5 * 60 * 1000;
 import type { IProdutoRepositoryRead } from "../repository/produto.repository.read";
 import type { IProdutoRepositoryWrite } from "../repository/produto.repository.write";
 
@@ -71,6 +73,9 @@ export class ProdutoService implements IProdutoService {
   private municipiosCache: { municipios: string[]; expiraEm: number } | null =
     null;
   private municipiosEmAndamento: Promise<string[]> | null = null;
+  private resumoCache: { resumo: CatalogoResumo; expiraEm: number } | null =
+    null;
+  private resumoEmAndamento: Promise<CatalogoResumo> | null = null;
 
   constructor(deps: ProdutoServiceDeps) {
     this.readRepository = deps.readRepository;
@@ -177,6 +182,34 @@ export class ProdutoService implements IProdutoService {
       nextLastItemId: page.nextLastItemId,
       hasNext: page.nextLastItemId !== null,
     };
+  }
+
+  async getCatalogResumo(): Promise<CatalogoResumo> {
+    const agora = Date.now();
+
+    if (this.resumoCache && this.resumoCache.expiraEm > agora) {
+      return this.copiarResumo(this.resumoCache.resumo);
+    }
+
+    this.resumoEmAndamento ??= this.readRepository
+      .getCatalogResumo()
+      .then((resumo) => {
+        this.resumoCache = {
+          resumo,
+          expiraEm: agora + RESUMO_CACHE_TTL_MS,
+        };
+        return resumo;
+      })
+      .finally(() => {
+        this.resumoEmAndamento = null;
+      });
+
+    const resumo = await this.resumoEmAndamento;
+    return this.copiarResumo(resumo);
+  }
+
+  private copiarResumo(resumo: CatalogoResumo): CatalogoResumo {
+    return { ...resumo, categorias: [...resumo.categorias] };
   }
 
   async listDestaques(): Promise<CatalogoDestaquesProdutos> {

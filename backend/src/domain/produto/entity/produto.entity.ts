@@ -211,6 +211,13 @@ export interface CatalogoProdutos extends CatalogoCursorMeta {
   certificacoes: CertificacaoCatalogo[];
 }
 
+export interface CatalogoResumo {
+  produtos: number;
+  produtores: number;
+  municipios: number;
+  categorias: CategoriaProduto[];
+}
+
 export interface CatalogoDestaquesProdutos {
   produtos: ProdutoCatalogo[];
 }

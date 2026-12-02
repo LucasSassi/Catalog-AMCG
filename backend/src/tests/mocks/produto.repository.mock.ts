@@ -8,6 +8,7 @@ import type { IProdutorRepositoryRead } from "../../domain/produtor/repository/p
 import type {
   CatalogoCursorFiltros,
   CatalogoCursorPage,
+  CatalogoResumo,
   CatalogoSimilaresSorteioFiltros,
   ListarProdutosFiltros,
   Produto,
@@ -232,6 +233,31 @@ export class InMemoryProdutoRepository
     return Array.from(this.items.values()).filter(
       (item) => item.destaque && item.ativo && item.status === "APROVADO",
     ).length;
+  }
+
+  async getCatalogResumo(): Promise<CatalogoResumo> {
+    const { items } = await this.listCatalogCursor({
+      pageSize: Number.MAX_SAFE_INTEGER,
+    });
+    const porCategoria = new Map<CatalogoResumo["categorias"][number], number>();
+    for (const item of items) {
+      porCategoria.set(item.categoria, (porCategoria.get(item.categoria) ?? 0) + 1);
+    }
+
+    return {
+      produtos: items.length,
+      produtores: new Set(items.map((item) => item.produtorId)).size,
+      municipios: new Set(
+        items
+          .map((item) => item.produtor.cidade.trim())
+          .filter((cidade) => cidade.length > 0),
+      ).size,
+      categorias: [...porCategoria.entries()]
+        .sort(([categoriaA, totalA], [categoriaB, totalB]) =>
+          totalB - totalA || categoriaA.localeCompare(categoriaB),
+        )
+        .map(([categoria]) => categoria),
+    };
   }
 
   async create(data: CreateProdutoData): Promise<Produto> {

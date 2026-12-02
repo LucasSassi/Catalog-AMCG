@@ -2,6 +2,7 @@ import { apiRequest } from '../../../shared/api/client'
 import type {
   CatalogFilters,
   CatalogProductDetail,
+  CatalogSummary,
   CreateProductInput,
   FeaturedProductsResponse,
   ProducerProductsFilters,
@@ -55,6 +56,10 @@ export function listCatalogProducts(
   }
 
   return apiRequest<ProductCatalog>(path)
+}
+
+export function getCatalogSummary(): Promise<CatalogSummary> {
+  return apiRequest<CatalogSummary>('/api/produtos/catalogo/resumo')
 }
 
 export function listFeaturedProducts(): Promise<FeaturedProductsResponse> {

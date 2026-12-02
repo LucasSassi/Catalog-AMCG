@@ -546,6 +546,40 @@ describe("Quando usar o ProdutoController (integration)", () => {
     expect(response.status).toBe(400);
   });
 
+  it("Deve retornar o resumo do catálogo sem exigir JWT", async () => {
+    const auth = authHeader();
+    const cadastrar = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", auth)
+      .send(buildProdutoPayload(produtorAprovadoId));
+    await request(app)
+      .put(`/api/produtos/${cadastrar.body.id}`)
+      .set("Authorization", auth)
+      .send({ status: "APROVADO", revisao: 0 });
+
+    const response = await request(app).get("/api/produtos/catalogo/resumo");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      produtos: 1,
+      produtores: 1,
+      municipios: 1,
+      categorias: ["MEL_E_DERIVADOS"],
+    });
+  });
+
+  it("Deve retornar zeros no resumo quando o catálogo estiver vazio", async () => {
+    const response = await request(app).get("/api/produtos/catalogo/resumo");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      produtos: 0,
+      produtores: 0,
+      municipios: 0,
+      categorias: [],
+    });
+  });
+
   it("Deve aceitar lastItemId no formato de ObjectId", async () => {
     const response = await request(app)
       .get("/api/produtos/catalogo")

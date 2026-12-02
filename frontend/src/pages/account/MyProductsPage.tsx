@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { LoginForm } from '../../features/auth/components/LoginForm'
 import { RegisterForm } from '../../features/auth/components/RegisterForm'
 import { ImageDropzone } from '../../features/produtor/components/ImageDropzone'
@@ -16,9 +16,20 @@ import { revealFirstInvalidField } from '../../shared/lib/form-validation'
 import { formatCurrency } from '../../shared/lib/formatCurrency'
 
 export function AccountLoginPage() {
-  const [register, setRegister] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const register = searchParams.get('modo') === 'cadastro'
+  const toggleRegister = () =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (register) next.delete('modo')
+        else next.set('modo', 'cadastro')
+        return next
+      },
+      { replace: true, state: location.state },
+    )
   const { authenticated, isAdmin } = useSession()
   const destination = () => isAdminAuthToken() ? '/backoffice' : '/minha-conta/perfil'
   const loginNotice = (location.state as { loginNotice?: string } | null)?.loginNotice
@@ -41,7 +52,7 @@ export function AccountLoginPage() {
           onSuccess={() => navigate(destination(), { replace: true })}
         />
       )}
-      <button className="mt-6 underline" onClick={() => setRegister(!register)}>
+      <button className="mt-6 underline" onClick={toggleRegister}>
         {register ? 'Já tenho uma conta' : 'Não tenho uma conta'}
       </button>
     </main>

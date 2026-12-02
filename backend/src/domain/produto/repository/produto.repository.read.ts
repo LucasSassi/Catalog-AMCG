@@ -1,6 +1,7 @@
 import type {
   CatalogoCursorFiltros,
   CatalogoCursorPage,
+  CatalogoResumo,
   CatalogoSimilaresSorteioFiltros,
   ListarProdutosFiltros,
   Produto,
@@ -25,4 +26,5 @@ export interface IProdutoRepositoryRead {
     produtorId: string,
   ): Promise<Produto | null>;
   countDestaques(): Promise<number>;
+  getCatalogResumo(): Promise<CatalogoResumo>;
 }

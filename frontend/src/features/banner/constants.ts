@@ -33,6 +33,6 @@ export const CAROUSEL_MOBILE_RATIO = 16 / 8
 
 export const BANNER_LINK_SUGGESTIONS = [
   { label: 'Página de produtores', value: '/produtores' },
-  { label: 'Inscrição de produtores', value: '/minha-conta/login' },
+  { label: 'Inscrição de produtores', value: '/minha-conta/login?modo=cadastro' },
   { label: 'Quem somos', value: '/quem-somos' },
 ] as const

@@ -153,7 +153,7 @@ export function AppRouter() {
             path="minha-conta/produtos"
             element={<Navigate to="/minha-conta/perfil" replace />}
           />
-          <Route path="inscricao" element={<Navigate to="/minha-conta/login" replace />} />
+          <Route path="inscricao" element={<Navigate to="/minha-conta/login?modo=cadastro" replace />} />
         </Route>
 
         <Route path="/backoffice/login" element={<Navigate to="/minha-conta/login" replace />} />

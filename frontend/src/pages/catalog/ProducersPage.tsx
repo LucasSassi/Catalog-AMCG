@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ProducerCard } from '../../features/produtor/components/ProducerCard'
 import { useCatalogProducers } from '../../features/produtor/hooks/useCatalogProducers'
 import { Button } from '../../shared/components/Button'
+import { CatalogEmptyState } from '../../shared/components/CatalogEmptyState'
 import { Feedback } from '../../shared/components/Feedback'
 
 export function ProducersPage() {
@@ -36,7 +37,7 @@ export function ProducersPage() {
       ) : null}
 
       {isFirstLoad && !isLoading && !error ? (
-        <Feedback title="Nenhum produtor disponível no momento" />
+        <CatalogEmptyState description="Estamos reunindo os produtores dos Campos Gerais. Em breve eles estarão disponíveis aqui. É produtor da região? Inscreva-se para fazer parte do catálogo." />
       ) : null}
 
       {!isFirstLoad ? (
