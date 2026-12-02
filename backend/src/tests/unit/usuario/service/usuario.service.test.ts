@@ -139,7 +139,7 @@ describe("Quando usar o UsuarioService", () => {
         service.login({ email: "ana@amcg.org", senha: "novaSenha1" }),
       ).resolves.toMatchObject({ usuario: { id: criado.id } });
 
-      await service.remove(criado.id);
+      await service.remove("admin-externo", criado.id);
       await expect(service.getById(criado.id)).rejects.toMatchObject({
         statusCode: 404,
       });
@@ -193,6 +193,136 @@ describe("Quando usar o UsuarioService", () => {
       await expect(
         service.alterarRole(admin.id, admin.id, "usuario"),
       ).rejects.toMatchObject({ statusCode: 403 });
+    });
+
+    it("Deve recusar rebaixar o último administrador", async () => {
+      repository.seed({ id: "a1", email: "a1@amcg.org", role: "admin" });
+
+      await expect(
+        service.alterarRole("outro", "a1", "usuario"),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        message: "Não é permitido excluir ou rebaixar o último administrador",
+      });
+      expect((await repository.findById("a1"))!.role).toBe("admin");
+    });
+
+    it("Deve permitir rebaixar um administrador quando houver outro", async () => {
+      repository.seed({ id: "a1", email: "a1@amcg.org", role: "admin" });
+      repository.seed({ id: "a2", email: "a2@amcg.org", role: "admin" });
+
+      const atualizado = await service.alterarRole("a1", "a2", "usuario");
+      expect(atualizado.role).toBe("usuario");
+    });
+  });
+
+  describe("Quando remover usuário", () => {
+    it("Deve recusar excluir o próprio usuário", async () => {
+      repository.seed({ id: "a1", email: "a1@amcg.org", role: "admin" });
+      repository.seed({ id: "a2", email: "a2@amcg.org", role: "admin" });
+
+      await expect(service.remove("a1", "a1")).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Não é permitido excluir o próprio usuário",
+      });
+      expect(await repository.findById("a1")).not.toBeNull();
+    });
+
+    it("Deve recusar excluir o último administrador", async () => {
+      repository.seed({ id: "a1", email: "a1@amcg.org", role: "admin" });
+
+      await expect(service.remove("outro", "a1")).rejects.toMatchObject({
+        statusCode: 409,
+      });
+      expect(await repository.findById("a1")).not.toBeNull();
+    });
+
+    it("Deve excluir um administrador quando houver outro", async () => {
+      repository.seed({ id: "a1", email: "a1@amcg.org", role: "admin" });
+      repository.seed({ id: "a2", email: "a2@amcg.org", role: "admin" });
+
+      await service.remove("a1", "a2");
+      expect(await repository.findById("a2")).toBeNull();
+    });
+
+    it("Deve lançar 404 para usuário inexistente", async () => {
+      await expect(service.remove("a1", "999")).rejects.toMatchObject({
+        statusCode: 404,
+      });
+    });
+  });
+
+  describe("Quando garantir administrador", () => {
+    it("Deve criar o administrador com senha hasheada quando não existir", async () => {
+      const resultado = await service.garantirAdmin({
+        nome: "Admin",
+        email: "ADMIN@amcg.org",
+        senha: "senha123",
+      });
+
+      expect(resultado.acao).toBe("criado");
+      expect(resultado.usuario).toMatchObject({
+        email: "admin@amcg.org",
+        role: "admin",
+      });
+      expect(resultado.usuario).not.toHaveProperty("senhaHash");
+
+      const stored = await repository.findByEmail("admin@amcg.org");
+      expect(await bcrypt.compare("senha123", stored!.senhaHash)).toBe(true);
+    });
+
+    it("Deve aplicar as mesmas validações de senha do cadastro", async () => {
+      await expect(
+        service.garantirAdmin({
+          nome: "Admin",
+          email: "admin@amcg.org",
+          senha: "12",
+        }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(await repository.findByEmail("admin@amcg.org")).toBeNull();
+    });
+
+    it("Deve exigir nome e senha para criar um novo administrador", async () => {
+      await expect(
+        service.garantirAdmin({ email: "admin@amcg.org" }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it("Deve promover usuário existente sem alterar a senha", async () => {
+      const usuario = await service.cadastrar({
+        nome: "Ana",
+        email: "ana@amcg.org",
+        senha: "senha123",
+      });
+
+      const resultado = await service.garantirAdmin({
+        email: "ana@amcg.org",
+        senha: "outraSenha",
+      });
+
+      expect(resultado).toMatchObject({
+        acao: "promovido",
+        usuario: { id: usuario.id, role: "admin" },
+      });
+      const stored = await repository.findById(usuario.id);
+      expect(await bcrypt.compare("senha123", stored!.senhaHash)).toBe(true);
+    });
+
+    it("Deve ser idempotente quando o usuário já é administrador", async () => {
+      await service.garantirAdmin({
+        nome: "Admin",
+        email: "admin@amcg.org",
+        senha: "senha123",
+      });
+
+      const resultado = await service.garantirAdmin({
+        nome: "Admin",
+        email: "admin@amcg.org",
+        senha: "senha123",
+      });
+
+      expect(resultado.acao).toBe("inalterado");
+      expect(await service.list()).toHaveLength(1);
     });
   });
 });

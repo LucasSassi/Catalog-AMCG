@@ -2,27 +2,26 @@ import { useEffect, useState } from 'react'
 import { getCatalogProduct } from '../api/products'
 import type { CatalogProductDetail } from '../types'
 
+interface LoadedProduct {
+  id: string
+  product: CatalogProductDetail | null
+  error: string
+}
+
 export function useCatalogProduct(id: string | undefined) {
-  const [product, setProduct] = useState<CatalogProductDetail | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState<LoadedProduct | null>(null)
 
   useEffect(() => {
     if (!id) {
-      setProduct(null)
-      setIsLoading(false)
-      setError('Produto não encontrado')
       return
     }
 
     let isCurrent = true
-    setIsLoading(true)
 
     getCatalogProduct(id)
       .then((response) => {
         if (isCurrent) {
-          setProduct(response)
-          setError('')
+          setLoaded({ id, product: response, error: '' })
         }
       })
       .catch((requestError) => {
@@ -30,17 +29,14 @@ export function useCatalogProduct(id: string | undefined) {
           return
         }
 
-        setProduct(null)
-        if (requestError instanceof Error) {
-          setError(requestError.message)
-        } else {
-          setError('Não foi possível carregar o produto.')
-        }
-      })
-      .finally(() => {
-        if (isCurrent) {
-          setIsLoading(false)
-        }
+        setLoaded({
+          id,
+          product: null,
+          error:
+            requestError instanceof Error
+              ? requestError.message
+              : 'Não foi possível carregar o produto.',
+        })
       })
 
     return () => {
@@ -48,5 +44,13 @@ export function useCatalogProduct(id: string | undefined) {
     }
   }, [id])
 
-  return { product, isLoading, error }
+  if (!id) {
+    return { product: null, isLoading: false, error: 'Produto não encontrado' }
+  }
+
+  return {
+    product: loaded?.product ?? null,
+    isLoading: loaded?.id !== id,
+    error: loaded?.error ?? '',
+  }
 }

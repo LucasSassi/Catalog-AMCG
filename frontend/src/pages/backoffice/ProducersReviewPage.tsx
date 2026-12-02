@@ -282,7 +282,9 @@ export function ProducersReviewPage() {
   }
 
   async function approveSelected() {
-    const ok = await actions.approveProducers(selectedVisible)
+    const ok = await actions.approveProducers(selectedVisible, (failedIds) =>
+      setSelectedIds(new Set(failedIds)),
+    )
 
     if (ok) {
       setSelectedIds(new Set())

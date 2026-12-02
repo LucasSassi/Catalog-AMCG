@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AuthStep } from '../../auth/components/AuthStep'
 import { hasAuthToken } from '../../../shared/api/auth-token'
 import { Button } from '../../../shared/components/Button'
@@ -16,20 +16,18 @@ export function ProducerRegistrationDrawer({
   isOpen,
   onClose,
 }: ProducerRegistrationDrawerProps) {
-  const [step, setStep] = useState<DrawerStep>('auth')
+  const [step, setStep] = useState<DrawerStep>(() =>
+    isOpen && hasAuthToken() ? 'form' : 'auth',
+  )
+  const [wasOpen, setWasOpen] = useState(isOpen)
 
-  useEffect(() => {
-    if (!isOpen) {
-      return
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen)
+
+    if (isOpen) {
+      setStep(hasAuthToken() ? 'form' : 'auth')
     }
-
-    if (hasAuthToken()) {
-      setStep('form')
-      return
-    }
-
-    setStep('auth')
-  }, [isOpen])
+  }
 
   function handleClose() {
     setStep('auth')

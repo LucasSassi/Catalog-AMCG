@@ -5,9 +5,15 @@ import type {
 } from "../../domain/produtor/repository/produtor.repository.write";
 import type { IProdutorRepositoryRead } from "../../domain/produtor/repository/produtor.repository.read";
 import type {
+  CatalogoProdutoresCursorFiltros,
+  CatalogoProdutoresCursorPage,
   ListarProdutoresFiltros,
   Produtor,
 } from "../../domain/produtor/entity/produtor.entity";
+import {
+  normalizarNumeroCadPro,
+  type TipoDocumento,
+} from "../../domain/produtor/entity/produtor.constants";
 
 export class InMemoryProdutorRepository
   implements IProdutorRepositoryRead, IProdutorRepositoryWrite
@@ -17,17 +23,6 @@ export class InMemoryProdutorRepository
 
   async findById(id: string): Promise<Produtor | null> {
     return this.items.get(id) ?? null;
-  }
-
-  async findByIds(ids: string[]): Promise<Produtor[]> {
-    const result: Produtor[] = [];
-    for (const id of ids) {
-      const produtor = this.items.get(id);
-      if (produtor) {
-        result.push(produtor);
-      }
-    }
-    return result;
   }
 
   async listMunicipiosAprovados(): Promise<string[]> {
@@ -72,6 +67,39 @@ export class InMemoryProdutorRepository
     return items.slice(0, limit);
   }
 
+  async listCatalogResumoCursor(
+    filtros: CatalogoProdutoresCursorFiltros,
+  ): Promise<CatalogoProdutoresCursorPage> {
+    let items = (await this.list({ ativo: true, status: "APROVADO" })).sort(
+      (a, b) => b.id.localeCompare(a.id),
+    );
+
+    if (filtros.lastItemId) {
+      items = items.filter((produtor) => produtor.id < filtros.lastItemId!);
+    }
+
+    const pageItems = items.slice(0, filtros.pageSize);
+    const hasNext = items.length > filtros.pageSize;
+    const lastItem = pageItems[pageItems.length - 1];
+
+    return {
+      items: pageItems.map((produtor) => {
+        const primeiraFoto = produtor.fotos[0];
+        return {
+          id: produtor.id,
+          nomeEmpresa: produtor.nomeEmpresa,
+          cidade: produtor.endereco.cidade,
+          destaque: produtor.destaque,
+          ativo: produtor.ativo,
+          status: produtor.status,
+          ...(produtor.logo !== undefined ? { logo: produtor.logo } : {}),
+          ...(primeiraFoto !== undefined ? { primeiraFoto } : {}),
+        };
+      }),
+      nextLastItemId: hasNext && lastItem ? lastItem.id : null,
+    };
+  }
+
   async sampleApproved(
     excludeIds: string[],
     size: number,
@@ -95,9 +123,20 @@ export class InMemoryProdutorRepository
     return shuffled.slice(0, size);
   }
 
-  async findByDocumentoNumero(numero: string): Promise<Produtor | null> {
+  async findByDocumentoNumero(
+    numero: string,
+    tipo?: TipoDocumento,
+  ): Promise<Produtor | null> {
     for (const produtor of this.items.values()) {
       if (produtor.documento.numero === numero) {
+        return produtor;
+      }
+      if (
+        tipo === "CAD_PRO" &&
+        produtor.documento.tipo === "CAD_PRO" &&
+        normalizarNumeroCadPro(produtor.documento.numero).toLowerCase() ===
+          normalizarNumeroCadPro(numero).toLowerCase()
+      ) {
         return produtor;
       }
     }
@@ -185,6 +224,7 @@ export class InMemoryProdutorRepository
       updatedAt: new Date(),
     };
 
+    if (data.origemPendencia === null) delete atualizado.origemPendencia;
     if (data.logo === null) delete atualizado.logo;
     if (data.banner === null) delete atualizado.banner;
 

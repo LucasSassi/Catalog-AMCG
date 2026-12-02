@@ -5,6 +5,8 @@ import { ProdutorService } from "../../../domain/produtor/service/produtor.servi
 import { ProdutoService } from "../../../domain/produto/service/produto.service";
 import { InMemoryProdutorRepository } from "../../mocks/produtor.repository.mock";
 import { InMemoryProdutoRepository } from "../../mocks/produto.repository.mock";
+import { criarUsuarioServiceComAdmins } from "../../mocks/usuario.service.mock";
+import { JPEG_DATA_URL } from "../../mocks/arquivo.mock";
 
 const JWT_SECRET = "test-secret";
 
@@ -20,7 +22,7 @@ function authHeader(
 }
 
 const arquivoValido = {
-  url: "https://example.com/foto.jpg",
+  url: JPEG_DATA_URL,
   contentType: "image/jpeg",
   nomeOriginal: "foto.jpg",
 };
@@ -71,11 +73,12 @@ describe("Quando usar o ProdutoController (integration)", () => {
 
   beforeEach(async () => {
     produtorRepository = new InMemoryProdutorRepository();
-    produtoRepository = new InMemoryProdutoRepository();
+    produtoRepository = new InMemoryProdutoRepository(produtorRepository);
 
     const produtorService = new ProdutorService({
       readRepository: produtorRepository,
       writeRepository: produtorRepository,
+      produtoWriteRepository: produtoRepository,
     });
     const produtoService = new ProdutoService({
       readRepository: produtoRepository,
@@ -87,6 +90,7 @@ describe("Quando usar o ProdutoController (integration)", () => {
       jwtSecret: JWT_SECRET,
       produtorService,
       produtoService,
+      usuarioService: criarUsuarioServiceComAdmins(JWT_SECRET, ["user-1"]),
     });
 
     const auth = authHeader();
@@ -153,7 +157,24 @@ describe("Quando usar o ProdutoController (integration)", () => {
         municipio: "Ponta Grossa",
       },
     });
-    expect(response.body.produtos[0].fotosAvaliacao).toBeUndefined();
+    expect(Object.keys(response.body.produtos[0]).sort()).toEqual([
+      "categoria",
+      "descricaoBreve",
+      "destaque",
+      "fotoDivulgacao",
+      "id",
+      "nome",
+      "premiado",
+      "produtor",
+      "unidadeMedida",
+      "valorCentavos",
+    ]);
+    expect(Object.keys(response.body.produtos[0].produtor).sort()).toEqual([
+      "id",
+      "municipio",
+      "nome",
+      "telefone",
+    ]);
   });
 
   it("Deve retornar a lista de categorias", async () => {
@@ -471,5 +492,78 @@ describe("Quando usar o ProdutoController (integration)", () => {
     );
 
     expect(response.status).toBe(400);
+  });
+
+  it.each([
+    { caso: "valorCentavos nulo", campos: { valorCentavos: null } },
+    { caso: "valorCentavos vazio", campos: { valorCentavos: "" } },
+    { caso: "valorCentavos em texto", campos: { valorCentavos: "3500" } },
+  ])("Deve retornar 400 para $caso no cadastro", async ({ campos }) => {
+    const response = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", authHeader())
+      .send({ ...buildProdutoPayload(produtorAprovadoId), ...campos });
+
+    expect(response.status).toBe(400);
+  });
+
+  it.each([null, ""])("Deve retornar 400 para ano da premiação %p", async (ano) => {
+    const response = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", authHeader())
+      .send({
+        ...buildProdutoPayload(produtorAprovadoId),
+        premiacoes: [
+          { nome: "Prêmio", descricao: "Melhor mel", ano, comprovante: arquivoValido },
+        ],
+      });
+
+    expect(response.status).toBe(400);
+  });
+
+  it.each([null, ""])("Deve retornar 400 para valorCentavos %p na edição", async (valorCentavos) => {
+    const criado = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", authHeader())
+      .send(buildProdutoPayload(produtorAprovadoId));
+
+    const response = await request(app)
+      .put(`/api/produtos/${criado.body.id}`)
+      .set("Authorization", authHeader())
+      .send({ valorCentavos });
+
+    expect(response.status).toBe(400);
+  });
+
+  it.each([
+    "/api/produtos/catalogo",
+    "/api/produtos/catalogo/do-produtor",
+  ])("Deve retornar 400 para lastItemId inválido em %s", async (rota) => {
+    const response = await request(app)
+      .get(rota)
+      .query({ produtorId: produtorAprovadoId, lastItemId: "invalido" });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("Deve aceitar lastItemId no formato de ObjectId", async () => {
+    const response = await request(app)
+      .get("/api/produtos/catalogo")
+      .query({ lastItemId: "64b7f0c2a1b2c3d4e5f60718" });
+
+    expect(response.status).toBe(200);
+  });
+
+  it("Deve responder 404 em similares para produto fora do catálogo", async () => {
+    const criado = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", authHeader())
+      .send(buildProdutoPayload(produtorAprovadoId));
+
+    const response = await request(app)
+      .get("/api/produtos/catalogo/similares")
+      .query({ produtoId: criado.body.id });
+
+    expect(response.status).toBe(404);
   });
 });

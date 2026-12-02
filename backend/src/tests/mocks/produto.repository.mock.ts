@@ -4,12 +4,14 @@ import type {
   UpdateProdutoData,
 } from "../../domain/produto/repository/produto.repository.write";
 import type { IProdutoRepositoryRead } from "../../domain/produto/repository/produto.repository.read";
+import type { IProdutorRepositoryRead } from "../../domain/produtor/repository/produtor.repository.read";
 import type {
   CatalogoCursorFiltros,
   CatalogoCursorPage,
   CatalogoSimilaresSorteioFiltros,
   ListarProdutosFiltros,
   Produto,
+  ProdutoCatalogoItem,
 } from "../../domain/produto/entity/produto.entity";
 
 export class InMemoryProdutoRepository
@@ -17,6 +19,49 @@ export class InMemoryProdutoRepository
 {
   private readonly items = new Map<string, Produto>();
   private sequence = 1;
+
+  constructor(private readonly produtores?: IProdutorRepositoryRead) {}
+
+  private async toCatalogItems(
+    produtos: Produto[],
+  ): Promise<ProdutoCatalogoItem[]> {
+    if (!this.produtores) {
+      throw new Error(
+        "InMemoryProdutoRepository precisa do repositório de produtores para o catálogo",
+      );
+    }
+
+    const itens: ProdutoCatalogoItem[] = [];
+    for (const produto of produtos) {
+      const produtor = await this.produtores.findById(produto.produtorId);
+      if (!produtor || !produtor.ativo || produtor.status !== "APROVADO") {
+        continue;
+      }
+
+      const fotoDivulgacao = produto.fotosDivulgacao[0];
+      itens.push({
+        id: produto.id,
+        produtorId: produto.produtorId,
+        nome: produto.nome,
+        descricaoBreve: produto.descricaoBreve,
+        categoria: produto.categoria,
+        unidadeMedida: produto.unidadeMedida,
+        valorCentavos: produto.valorCentavos,
+        ...(fotoDivulgacao !== undefined ? { fotoDivulgacao } : {}),
+        destaque: produto.destaque,
+        premiado: produto.premiacoes.length > 0,
+        produtor: {
+          id: produtor.id,
+          nomeEmpresa: produtor.nomeEmpresa,
+          cidade: produtor.endereco.cidade,
+          telefone: produtor.contato.telefone,
+          ativo: produtor.ativo,
+          status: produtor.status,
+        },
+      });
+    }
+    return itens;
+  }
 
   async findById(id: string): Promise<Produto | null> {
     return this.items.get(id) ?? null;
@@ -98,8 +143,9 @@ export class InMemoryProdutoRepository
       items = items.filter((produto) => produto.id < filtros.lastItemId!);
     }
 
-    const pageItems = items.slice(0, filtros.pageSize);
-    const hasNext = items.length > filtros.pageSize;
+    const visiveis = await this.toCatalogItems(items);
+    const pageItems = visiveis.slice(0, filtros.pageSize);
+    const hasNext = visiveis.length > filtros.pageSize;
     const lastItem = pageItems[pageItems.length - 1];
 
     return {
@@ -111,7 +157,7 @@ export class InMemoryProdutoRepository
   async sampleApproved(
     excludeIds: string[],
     size: number,
-  ): Promise<Produto[]> {
+  ): Promise<ProdutoCatalogoItem[]> {
     if (size <= 0) {
       return [];
     }
@@ -129,12 +175,12 @@ export class InMemoryProdutoRepository
       shuffled[swapIndex] = current;
     }
 
-    return shuffled.slice(0, size);
+    return (await this.toCatalogItems(shuffled)).slice(0, size);
   }
 
   async sampleSimilares(
     filtros: CatalogoSimilaresSorteioFiltros,
-  ): Promise<Produto[]> {
+  ): Promise<ProdutoCatalogoItem[]> {
     if (filtros.size <= 0) {
       return [];
     }
@@ -157,8 +203,8 @@ export class InMemoryProdutoRepository
       shuffled[swapIndex] = current;
     }
 
-    const porProdutor = new Map<string, Produto>();
-    for (const produto of shuffled) {
+    const porProdutor = new Map<string, ProdutoCatalogoItem>();
+    for (const produto of await this.toCatalogItems(shuffled)) {
       if (!porProdutor.has(produto.produtorId)) {
         porProdutor.set(produto.produtorId, produto);
       }
@@ -239,8 +285,6 @@ export class InMemoryProdutoRepository
       fotosDivulgacao: data.fotosDivulgacao ?? atual.fotosDivulgacao,
       premiacoes: data.premiacoes ?? atual.premiacoes,
       valorCentavos: data.valorCentavos ?? atual.valorCentavos,
-      observacoes:
-        data.observacoes !== undefined ? data.observacoes : atual.observacoes,
       ativo: data.ativo ?? atual.ativo,
       status: data.status ?? atual.status,
       destaque: data.destaque ?? atual.destaque,
@@ -253,8 +297,26 @@ export class InMemoryProdutoRepository
       atualizado.motivoRejeicao = data.motivoRejeicao;
     }
 
+    if (data.observacoes === null) {
+      delete atualizado.observacoes;
+    } else if (data.observacoes !== undefined) {
+      atualizado.observacoes = data.observacoes;
+    }
+
+    if (data.origemPendencia === null) {
+      delete atualizado.origemPendencia;
+    }
+
     this.items.set(id, atualizado);
     return atualizado;
+  }
+
+  async removerDestaquesDoProdutor(produtorId: string): Promise<void> {
+    for (const [id, produto] of this.items) {
+      if (produto.produtorId === produtorId && produto.destaque) {
+        this.items.set(id, { ...produto, destaque: false });
+      }
+    }
   }
 
   async softDelete(id: string): Promise<Produto | null> {

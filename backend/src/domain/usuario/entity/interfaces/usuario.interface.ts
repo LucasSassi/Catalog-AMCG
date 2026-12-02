@@ -5,4 +5,7 @@ export type {
   LoginUsuarioInput,
   AtualizarUsuarioInput,
   LoginUsuarioResult,
+  AcaoGarantirAdmin,
+  GarantirAdminInput,
+  GarantirAdminResult,
 } from "../usuario.entity";

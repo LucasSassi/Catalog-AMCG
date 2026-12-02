@@ -34,6 +34,19 @@ export interface AlterarRoleUsuarioInput {
   role: RoleUsuario;
 }
 
+export interface GarantirAdminInput {
+  email: string;
+  nome?: string;
+  senha?: string;
+}
+
+export type AcaoGarantirAdmin = "criado" | "promovido" | "inalterado";
+
+export interface GarantirAdminResult {
+  usuario: UsuarioPublico;
+  acao: AcaoGarantirAdmin;
+}
+
 export interface LoginUsuarioResult {
   usuario: UsuarioPublico;
   token: string;

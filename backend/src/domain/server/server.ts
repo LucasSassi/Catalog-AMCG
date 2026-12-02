@@ -3,10 +3,18 @@ import { loadEnv } from "../../configuration/env-constants/env";
 import { createApp } from "../../app";
 import { createEmailSender } from "../../application/services/email/email-sender";
 import { connectMongo } from "../../infraestructure/db/mongo/connection";
+import { CodigoVerificacaoModel } from "../../infraestructure/repository/verificacao/codigo-verificacao.repository";
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
   await connectMongo(env.MONGO_URI);
+
+  try {
+    await CodigoVerificacaoModel.syncIndexes();
+    await CodigoVerificacaoModel.deleteMany({ removerEm: { $exists: false } });
+  } catch (error) {
+    console.error("Falha ao preparar a coleção de códigos de verificação", error);
+  }
 
   if (!env.SMTP_HOST) {
     console.warn(

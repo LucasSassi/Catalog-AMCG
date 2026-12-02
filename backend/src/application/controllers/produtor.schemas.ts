@@ -100,10 +100,15 @@ const redesSociaisSchema = z
     }
   });
 
-const optionalSiteSchema = z
+const siteSchema = z
   .string()
   .trim()
   .url("Site inválido")
+  .refine((value) => /^https?:\/\//i.test(value), {
+    message: "Site deve começar com http:// ou https://",
+  });
+
+const optionalSiteSchema = siteSchema
   .optional()
   .or(z.literal(""))
   .transform((value) =>
@@ -131,7 +136,7 @@ export const produtorEditableFields = {
   banner: arquivoSchema.nullable().optional(),
   redesSociais: redesSociaisSchema.optional(),
   site: z
-    .union([z.string().trim().url("Site inválido"), z.literal(""), z.null()])
+    .union([siteSchema, z.literal(""), z.null()])
     .optional(),
 };
 

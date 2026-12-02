@@ -1,5 +1,30 @@
-import type { Produtor } from "../../../../domain/produtor/entity/produtor.entity";
+import type { Types } from "mongoose";
+import type {
+  Produtor,
+  ProdutorResumo,
+} from "../../../../domain/produtor/entity/produtor.entity";
 import type { ProdutorModelDocument } from "../../../db/mongo/models/produtor.model";
+import type {
+  ArquivoDocument,
+  ProdutorDocument,
+} from "../../../db/mongo/schema/produtor.schema";
+
+export interface ProdutorResumoDocument
+  extends Pick<ProdutorDocument, "nomeEmpresa" | "ativo" | "status"> {
+  _id: Types.ObjectId;
+  endereco?: { cidade?: string };
+  destaque?: boolean;
+  logo?: ArquivoDocument | null;
+  fotos?: ArquivoDocument[];
+}
+
+function mapArquivo(arquivo: ArquivoDocument) {
+  return {
+    url: arquivo.url,
+    contentType: arquivo.contentType,
+    nomeOriginal: arquivo.nomeOriginal,
+  };
+}
 
 export function toProdutorEntity(document: ProdutorModelDocument): Produtor {
   return {
@@ -79,5 +104,22 @@ export function toProdutorEntity(document: ProdutorModelDocument): Produtor {
       : {}),
     createdAt: document.createdAt,
     updatedAt: document.updatedAt,
+  };
+}
+
+export function toProdutorResumo(
+  document: ProdutorResumoDocument,
+): ProdutorResumo {
+  const primeiraFoto = document.fotos?.[0];
+
+  return {
+    id: document._id.toString(),
+    nomeEmpresa: document.nomeEmpresa,
+    cidade: document.endereco?.cidade ?? "",
+    destaque: document.destaque ?? false,
+    ativo: document.ativo,
+    status: document.status,
+    ...(document.logo ? { logo: mapArquivo(document.logo) } : {}),
+    ...(primeiraFoto ? { primeiraFoto: mapArquivo(primeiraFoto) } : {}),
   };
 }

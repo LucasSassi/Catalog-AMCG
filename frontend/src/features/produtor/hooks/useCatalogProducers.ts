@@ -1,19 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { listCatalogProducers } from '../api/producers'
-import type { CatalogProducer } from '../types'
+import type { ProducerCatalog } from '../types'
+
+const PRODUCERS_PAGE_SIZE = 12
 
 export function useCatalogProducers() {
-  const [producers, setProducers] = useState<CatalogProducer[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [pages, setPages] = useState<ProducerCatalog[]>([])
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [loadedKey, setLoadedKey] = useState('')
   const [error, setError] = useState('')
+  const requestKey = `${cursor ?? ''}:${attempt}`
 
   useEffect(() => {
     let isCurrent = true
+    const currentKey = `${cursor ?? ''}:${attempt}`
 
-    listCatalogProducers()
+    listCatalogProducers({
+      pageSize: PRODUCERS_PAGE_SIZE,
+      ...(cursor ? { lastItemId: cursor } : {}),
+    })
       .then((response) => {
         if (isCurrent) {
-          setProducers(response.produtores)
+          setPages((current) => [...current, response])
           setError('')
         }
       })
@@ -30,14 +39,34 @@ export function useCatalogProducers() {
       })
       .finally(() => {
         if (isCurrent) {
-          setIsLoading(false)
+          setLoadedKey(currentKey)
         }
       })
 
     return () => {
       isCurrent = false
     }
-  }, [])
+  }, [cursor, attempt])
 
-  return { producers, isLoading, error }
+  const producers = useMemo(
+    () => pages.flatMap((page) => page.produtores),
+    [pages],
+  )
+  const lastPage = pages[pages.length - 1]
+  const isLoading = loadedKey !== requestKey
+  const hasNext = !error && (lastPage?.hasNext ?? false)
+
+  function loadMore(): void {
+    if (isLoading || !lastPage?.hasNext || !lastPage.nextLastItemId) {
+      return
+    }
+    setCursor(lastPage.nextLastItemId)
+  }
+
+  function retry(): void {
+    setError('')
+    setAttempt((current) => current + 1)
+  }
+
+  return { producers, isLoading, error, hasNext, loadMore, retry }
 }

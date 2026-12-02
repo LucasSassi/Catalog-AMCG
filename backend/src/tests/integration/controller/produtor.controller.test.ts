@@ -3,6 +3,13 @@ import jwt from "jsonwebtoken";
 import { createApp } from "../../../app";
 import { ProdutorService } from "../../../domain/produtor/service/produtor.service";
 import { InMemoryProdutorRepository } from "../../mocks/produtor.repository.mock";
+import { criarUsuarioServiceComAdmins } from "../../mocks/usuario.service.mock";
+import { InMemoryProdutoRepository } from "../../mocks/produto.repository.mock";
+import {
+  JPEG_DATA_URL,
+  JPEG_DATA_URL_2,
+  PNG_DATA_URL,
+} from "../../mocks/arquivo.mock";
 
 const JWT_SECRET = "test-secret";
 
@@ -36,13 +43,13 @@ const payloadBase = {
   exibirEndereco: true,
   historia: "Produtor familiar dos Campos Gerais com tradição artesanal.",
   logo: {
-    url: "https://cdn.example.com/logo.jpg",
+    url: JPEG_DATA_URL,
     contentType: "image/jpeg",
     nomeOriginal: "logo.jpg",
   },
   fotos: [
     {
-      url: "https://cdn.example.com/foto-1.jpg",
+      url: JPEG_DATA_URL_2,
       contentType: "image/jpeg",
       nomeOriginal: "foto-1.jpg",
     },
@@ -58,8 +65,13 @@ describe("Quando usar o ProdutorController (integration)", () => {
     const produtorService = new ProdutorService({
       readRepository: repository,
       writeRepository: repository,
+      produtoWriteRepository: new InMemoryProdutoRepository(),
     });
-    app = createApp({ jwtSecret: JWT_SECRET, produtorService });
+    app = createApp({
+      jwtSecret: JWT_SECRET,
+      produtorService,
+      usuarioService: criarUsuarioServiceComAdmins(JWT_SECRET, ["user-1"]),
+    });
   });
 
   it("Deve exigir JWT para as rotas de produtores", async () => {
@@ -75,14 +87,21 @@ describe("Quando usar o ProdutorController (integration)", () => {
     expect(criarSemToken.status).toBe(401);
   });
 
-  it("Deve permitir cadastro com role usuario e bloquear listagem administrativa", async () => {
+  it("Deve bloquear cadastro e listagem administrativa para role usuario", async () => {
     const usuarioAuth = authHeader("user-comum", "usuario@amcg.org", "usuario");
 
-    const cadastrar = await request(app)
+    const cadastrarComoUsuario = await request(app)
       .post("/api/produtores")
       .set("Authorization", usuarioAuth)
       .send(payloadBase);
 
+    expect(cadastrarComoUsuario.status).toBe(403);
+    expect(await repository.list()).toHaveLength(0);
+
+    const cadastrar = await request(app)
+      .post("/api/produtores")
+      .set("Authorization", authHeader())
+      .send(payloadBase);
     expect(cadastrar.status).toBe(201);
 
     const listar = await request(app)
@@ -252,7 +271,7 @@ describe("Quando usar o ProdutorController (integration)", () => {
     expect(rejeitar.body.motivoRejeicao).toBe("Documentação incompleta");
   });
 
-  it("Deve expor o catálogo público com perfil completo", async () => {
+  it("Deve listar o resumo no catálogo e o perfil completo no detalhe", async () => {
     const auth = authHeader();
 
     const cadastrar = await request(app)
@@ -263,7 +282,7 @@ describe("Quando usar o ProdutorController (integration)", () => {
         fotos: [
           ...payloadBase.fotos,
           {
-            url: "https://cdn.example.com/foto-2.jpg",
+            url: PNG_DATA_URL,
             contentType: "image/png",
             nomeOriginal: "foto-2.png",
           },
@@ -282,10 +301,27 @@ describe("Quando usar o ProdutorController (integration)", () => {
 
     const catalogo = await request(app).get("/api/produtores/catalogo");
     expect(catalogo.status).toBe(200);
-    expect(catalogo.body.produtores).toHaveLength(1);
-    expect(catalogo.body.produtores[0]).toMatchObject({
+    expect(catalogo.body).toMatchObject({
+      pageSize: 12,
+      nextLastItemId: null,
+      hasNext: false,
+    });
+    expect(catalogo.body.produtores).toEqual([
+      {
+        id: cadastrar.body.id,
+        nome: "Fazenda Campos Gerais",
+        municipio: "Ponta Grossa",
+        destaque: false,
+        logo: payloadBase.logo,
+      },
+    ]);
+
+    const detalhe = await request(app).get(
+      `/api/produtores/catalogo/${cadastrar.body.id}`,
+    );
+    expect(detalhe.status).toBe(200);
+    expect(detalhe.body).toMatchObject({
       id: cadastrar.body.id,
-      nome: "Fazenda Campos Gerais",
       historia: payloadBase.historia,
       logo: payloadBase.logo,
       endereco: {
@@ -299,13 +335,57 @@ describe("Quando usar o ProdutorController (integration)", () => {
       ],
       site: "https://fazenda.example.com",
     });
-    expect(catalogo.body.produtores[0].fotos).toHaveLength(2);
-
-    const detalhe = await request(app).get(
-      `/api/produtores/catalogo/${cadastrar.body.id}`,
-    );
-    expect(detalhe.status).toBe(200);
     expect(detalhe.body.fotos).toHaveLength(2);
+  });
+
+  it("Deve paginar o catálogo público e devolver o cursor da próxima página", async () => {
+    const auth = authHeader();
+
+    for (let indice = 1; indice <= 3; indice += 1) {
+      const cadastrar = await request(app)
+        .post("/api/produtores")
+        .set("Authorization", auth)
+        .send({
+          ...payloadBase,
+          nomeEmpresa: `Fazenda ${indice}`,
+          documento: { tipo: "CNPJ", numero: `1234567800019${indice}` },
+          registros: [{ tipo: "SIM", numero: `REG-00${indice}` }],
+        });
+      await request(app)
+        .put(`/api/produtores/${cadastrar.body.id}`)
+        .set("Authorization", auth)
+        .send({ status: "APROVADO", revisao: 0 });
+    }
+
+    const primeira = await request(app)
+      .get("/api/produtores/catalogo")
+      .query({ pageSize: 2 });
+
+    expect(primeira.status).toBe(200);
+    expect(primeira.body.produtores).toHaveLength(2);
+    expect(primeira.body).toMatchObject({ pageSize: 2, hasNext: true });
+    expect(primeira.body.nextLastItemId).toBe(primeira.body.produtores[1].id);
+  });
+
+  it.each([
+    { pageSize: 0 },
+    { pageSize: 25 },
+    { lastItemId: "invalido" },
+  ])("Deve retornar 400 para parâmetros inválidos no catálogo: %j", async (query) => {
+    const response = await request(app)
+      .get("/api/produtores/catalogo")
+      .query(query);
+
+    expect(response.status).toBe(400);
+  });
+
+  it("Deve aceitar lastItemId no formato de ObjectId no catálogo", async () => {
+    const response = await request(app)
+      .get("/api/produtores/catalogo")
+      .query({ lastItemId: "64b7f0c2a1b2c3d4e5f60718" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.produtores).toEqual([]);
   });
 
   it("Deve retornar 404 no catálogo para produtor não aprovado", async () => {
@@ -321,5 +401,25 @@ describe("Quando usar o ProdutorController (integration)", () => {
     );
 
     expect(response.status).toBe(404);
+  });
+
+  it("Deve retornar 400 para site com javascript: no cadastro e na edição", async () => {
+    const auth = authHeader();
+
+    const cadastrar = await request(app)
+      .post("/api/produtores")
+      .set("Authorization", auth)
+      .send({ ...payloadBase, site: "javascript:alert(1)" });
+    expect(cadastrar.status).toBe(400);
+
+    const criado = await request(app)
+      .post("/api/produtores")
+      .set("Authorization", auth)
+      .send(payloadBase);
+    const editar = await request(app)
+      .put(`/api/produtores/${criado.body.id}`)
+      .set("Authorization", auth)
+      .send({ site: "javascript:alert(1)" });
+    expect(editar.status).toBe(400);
   });
 });

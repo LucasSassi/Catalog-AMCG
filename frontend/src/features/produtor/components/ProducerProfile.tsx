@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { buildWhatsAppUrl } from '../../produto/lib/whatsapp'
-import logoPlaceholder from '../../../shared/assets/logo-catalogo-campos-gerais.png'
+import logoPlaceholder from '../../../shared/assets/logo-catalogo-campos-gerais.webp'
 import { WhatsAppIcon } from '../../../shared/components/WhatsAppIcon'
 import {
   buildThumbnailUrl,
@@ -20,10 +20,6 @@ interface ProducerProfileProps {
 
 export function ProducerProfile({ producer }: ProducerProfileProps) {
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
-
-  useEffect(() => {
-    setSelectedPhotoIndex(0)
-  }, [producer.id])
 
   const gallery = producer.logo
     ? [producer.logo, ...(producer.fotos ?? [])]
@@ -116,16 +112,18 @@ export function ProducerProfile({ producer }: ProducerProfileProps) {
               <span className="min-w-0 flex-1 truncate text-slate-800">
                 {formatPhoneDisplay(producer.telefone)}
               </span>
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Conversar com ${producer.nome} pelo WhatsApp`}
-                title="Conversar pelo WhatsApp"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-white transition hover:bg-primary-darker"
-              >
-                <WhatsAppIcon />
-              </a>
+              {whatsappUrl ? (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Conversar com ${producer.nome} pelo WhatsApp`}
+                  title="Conversar pelo WhatsApp"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-white transition hover:bg-primary-darker"
+                >
+                  <WhatsAppIcon />
+                </a>
+              ) : null}
             </ContactRow>
 
             {(producer.redesSociais ?? []).map((rede) => (

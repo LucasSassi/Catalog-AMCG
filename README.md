@@ -106,21 +106,39 @@ docker compose -f docker-compose.dev.yml up
 
 Use `--build` de novo só se mudou `package.json`, Dockerfile ou lockfile.
 
-### Migrações de dados (após atualização de categorias/registros)
+### Primeiro acesso: criar o administrador
+
+Contas criadas pela tela de login entram como `usuario`. Para acessar o `/backoffice` é preciso um administrador, criado pelo script `backend/scripts/criar-admin.ts`. Ele usa as mesmas validações do cadastro (senha com no mínimo 6 caracteres, e-mail único) e é idempotente:
+
+- se o e-mail não existir, cria o usuário já como `admin` (exige nome e senha);
+- se o e-mail já existir, apenas promove para `admin` (a senha atual é mantida);
+- se já for `admin`, não altera nada.
+
+Os dados podem vir de variáveis de ambiente (`ADMIN_EMAIL`, `ADMIN_NOME`, `ADMIN_SENHA`) ou de argumentos (`--email`, `--nome`, `--senha`). Prefira as variáveis de ambiente para a senha não ficar no histórico do terminal.
 
 Com o compose de desenvolvimento no ar:
 
 ```bash
-docker compose -f docker-compose.dev.yml exec backend npx tsx scripts/migrate-categorias.ts
-docker compose -f docker-compose.dev.yml exec backend npx tsx scripts/migrate-registros.ts
+docker compose -f docker-compose.dev.yml exec \
+  -e ADMIN_EMAIL=admin@exemplo.com -e ADMIN_NOME="Administrador" -e ADMIN_SENHA='troque-esta-senha' \
+  backend npx tsx scripts/criar-admin.ts
 ```
 
-Ou, de dentro de `backend/` com `MONGO_URI` apontando para o Mongo acessível:
+Ou, de dentro de `backend/` (com `npm ci` feito) e `MONGO_URI` apontando para um Mongo acessível da máquina (ex.: `mongodb://catalog:catalog@localhost:27017/catalog_amcg?authSource=admin`):
 
 ```bash
-npm run migrate:categorias
-npm run migrate:registros
+ADMIN_EMAIL=admin@exemplo.com ADMIN_NOME="Administrador" ADMIN_SENHA='troque-esta-senha' npm run criar-admin
 ```
+
+A imagem de produção (`docker-compose.yml`) não tem o `tsx`, mas já traz o script compilado em `dist-scripts/`. Com o stack empacotado no ar:
+
+```bash
+docker compose exec \
+  -e ADMIN_EMAIL=admin@exemplo.com -e ADMIN_NOME="Administrador" -e ADMIN_SENHA='troque-esta-senha' \
+  backend node dist-scripts/scripts/criar-admin.js
+```
+
+Depois, entre em `/minha-conta/login` com esse e-mail e senha.
 
 Para parar:
 
@@ -131,6 +149,8 @@ docker compose -f docker-compose.dev.yml down
 Os dados do Mongo ficam no volume `mongo_data`.
 
 ### Empacotado (build + Nginx)
+
+O backend empacotado roda com `NODE_ENV=production` e **não sobe** se o `JWT_SECRET` do `.env` for o valor de exemplo ou tiver menos de 32 caracteres, nem se `SMTP_HOST` estiver vazio. Gere um segredo com `openssl rand -base64 48` e preencha as variáveis `SMTP_*` antes de subir.
 
 Primeira vez ou depois de mudar código que entra na imagem:
 

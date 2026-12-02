@@ -4,9 +4,19 @@ import { ProdutoService } from "../../../../domain/produto/service/produto.servi
 import type { CadastrarProdutoInput } from "../../../../domain/produto/entity/produto.entity";
 import { InMemoryProdutorRepository } from "../../../mocks/produtor.repository.mock";
 import { InMemoryProdutoRepository } from "../../../mocks/produto.repository.mock";
+import {
+  JPEG_DATA_URL,
+  JPEG_DATA_URL_2,
+  PDF_DATA_URL,
+  PNG_DATA_URL,
+  WEBP_DATA_URL,
+  dataUrlComTamanho,
+} from "../../../mocks/arquivo.mock";
+import { MAX_ARQUIVO_BYTES } from "../../../../domain/common/data-url";
+import { MAX_DESTAQUES } from "../../../../domain/produto/entity/produto.constants";
 
 const arquivoValido = {
-  url: "https://example.com/foto.jpg",
+  url: JPEG_DATA_URL,
   contentType: "image/jpeg",
   nomeOriginal: "foto.jpg",
 };
@@ -78,10 +88,11 @@ describe("Quando usar o ProdutoService", () => {
 
   beforeEach(async () => {
     produtorRepository = new InMemoryProdutorRepository();
-    produtoRepository = new InMemoryProdutoRepository();
+    produtoRepository = new InMemoryProdutoRepository(produtorRepository);
     produtorService = new ProdutorService({
       readRepository: produtorRepository,
       writeRepository: produtorRepository,
+      produtoWriteRepository: produtoRepository,
     });
     service = new ProdutoService({
       readRepository: produtoRepository,
@@ -95,7 +106,7 @@ describe("Quando usar o ProdutoService", () => {
   });
 
 
-  it("Oculta produtos públicos enquanto o perfil do produtor aguarda reaprovação", async () => {
+  it("Deve ocultar produtos públicos enquanto o perfil do produtor aguarda reaprovação", async () => {
     const product = await service.create(buildInput(produtorAprovadoId));
     await service.update(product.id, { status: "APROVADO" });
     await produtorService.update(produtorAprovadoId, { historia: "História atualizada" });
@@ -105,6 +116,41 @@ describe("Quando usar o ProdutoService", () => {
     expect((await service.listCatalog()).produtos).toHaveLength(1);
   });
   describe("Quando cadastrar um produto", () => {
+    it.each([
+      { caso: "URL http", arquivo: { ...arquivoValido, url: "https://example.com/foto.jpg" } },
+      { caso: "URL javascript", arquivo: { ...arquivoValido, url: "javascript:alert(1)" } },
+      { caso: "tipo do data URL diferente do declarado", arquivo: { ...arquivoValido, url: PNG_DATA_URL } },
+      { caso: "conteúdo que não é JPEG", arquivo: { ...arquivoValido, url: `data:image/jpeg;base64,${Buffer.from("texto").toString("base64")}` } },
+      { caso: "arquivo acima do limite", arquivo: { ...arquivoValido, url: dataUrlComTamanho(MAX_ARQUIVO_BYTES + 1) } },
+      { caso: "PDF como foto", arquivo: { url: PDF_DATA_URL, contentType: "application/pdf", nomeOriginal: "foto.pdf" } },
+    ])("Deve rejeitar foto inválida: $caso", async ({ arquivo }) => {
+      await expect(
+        service.create(buildInput(produtorAprovadoId, { fotosDivulgacao: [arquivo] })),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it("Deve aceitar fotos PNG e WebP e comprovante em PDF", async () => {
+      const produto = await service.create(
+        buildInput(produtorAprovadoId, {
+          fotosDivulgacao: [
+            { url: PNG_DATA_URL, contentType: "image/png", nomeOriginal: "foto.png" },
+            { url: WEBP_DATA_URL, contentType: "image/webp", nomeOriginal: "foto.webp" },
+          ],
+          premiacoes: [
+            {
+              nome: "Prêmio",
+              descricao: "Melhor produto",
+              ano: 2024,
+              comprovante: { url: PDF_DATA_URL, contentType: "application/pdf", nomeOriginal: "premio.pdf" },
+            },
+          ],
+        }),
+      );
+
+      expect(produto.fotosDivulgacao).toHaveLength(2);
+      expect(produto.premiacoes[0]?.comprovante.contentType).toBe("application/pdf");
+    });
+
     it("Deve criar o produto com status PENDENTE e ativo true", async () => {
       const produto = await service.create(buildInput(produtorAprovadoId));
 
@@ -307,6 +353,75 @@ describe("Quando usar o ProdutoService", () => {
       expect(filtrado.produtos[0]?.premiado).toBe(true);
       expect(todos.produtos).toHaveLength(2);
     });
+
+    it("Deve descartar item cujo produtor não está ativo e aprovado mesmo que o repositório o devolva", async () => {
+      const produto = await service.create(buildInput(produtorAprovadoId));
+      await service.update(produto.id, { status: "APROVADO" });
+      const pagina = await produtoRepository.listCatalogCursor({ pageSize: 12 });
+      jest.spyOn(produtoRepository, "listCatalogCursor").mockResolvedValue({
+        items: pagina.items.map((item) => ({
+          ...item,
+          produtor: { ...item.produtor, ativo: false },
+        })),
+        nextLastItemId: null,
+      });
+
+      expect((await service.listCatalog()).produtos).toEqual([]);
+    });
+
+    it("Deve reaproveitar a lista de municípios entre páginas por alguns minutos", async () => {
+      const listMunicipios = jest.spyOn(
+        produtorRepository,
+        "listMunicipiosAprovados",
+      );
+      const agora = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+
+      try {
+        const primeira = await service.listCatalog();
+        const segunda = await service.listCatalog({
+          lastItemId: "64b7f0c2a1b2c3d4e5f60718",
+        });
+
+        expect(primeira.municipios).toEqual(["Ponta Grossa"]);
+        expect(segunda.municipios).toEqual(["Ponta Grossa"]);
+        expect(listMunicipios).toHaveBeenCalledTimes(1);
+
+        agora.mockReturnValue(1_000_000 + 5 * 60 * 1000 + 1);
+        await service.listCatalog();
+
+        expect(listMunicipios).toHaveBeenCalledTimes(2);
+      } finally {
+        agora.mockRestore();
+      }
+    });
+
+    it("Deve consultar os municípios uma única vez em requisições simultâneas", async () => {
+      const listMunicipios = jest.spyOn(
+        produtorRepository,
+        "listMunicipiosAprovados",
+      );
+
+      const [primeira, segunda] = await Promise.all([
+        service.listCatalog(),
+        service.listCatalog(),
+      ]);
+
+      expect(primeira.municipios).toEqual(["Ponta Grossa"]);
+      expect(segunda.municipios).toEqual(["Ponta Grossa"]);
+      expect(listMunicipios).toHaveBeenCalledTimes(1);
+    });
+
+    it("Deve consultar os municípios de novo depois de uma falha", async () => {
+      const listMunicipios = jest
+        .spyOn(produtorRepository, "listMunicipiosAprovados")
+        .mockRejectedValueOnce(new Error("falha no banco"));
+
+      await expect(service.listCatalog()).rejects.toThrow("falha no banco");
+      const catalogo = await service.listCatalog();
+
+      expect(catalogo.municipios).toEqual(["Ponta Grossa"]);
+      expect(listMunicipios).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe("Quando buscar o detalhe do catálogo público", () => {
@@ -320,7 +435,7 @@ describe("Quando usar o ProdutoService", () => {
           fotosDivulgacao: [
             arquivoValido,
             {
-              url: "https://example.com/foto-2.jpg",
+              url: JPEG_DATA_URL_2,
               contentType: "image/jpeg",
               nomeOriginal: "foto-2.jpg",
             },
@@ -440,6 +555,22 @@ describe("Quando usar o ProdutoService", () => {
         service.listSimilares({ produtoId: "inexistente" }),
       ).rejects.toMatchObject({ statusCode: 404 });
     });
+
+    it("Deve lançar não encontrado quando o produto não está no catálogo público", async () => {
+      const pendente = await service.create(buildInput(produtorAprovadoId));
+      const aprovado = await seedProdutoAprovado(produtorAprovadoId, "APROVADO");
+      await produtorService.update(produtorAprovadoId, {
+        status: "REJEITADO",
+        motivoRejeicao: "Documentação vencida",
+      });
+
+      await expect(
+        service.listSimilares({ produtoId: pendente.id }),
+      ).rejects.toMatchObject({ statusCode: 404 });
+      await expect(
+        service.listSimilares({ produtoId: aprovado.id }),
+      ).rejects.toMatchObject({ statusCode: 404 });
+    });
   });
 
   describe("Quando listar produtos do produtor no catálogo público", () => {
@@ -543,7 +674,7 @@ describe("Quando usar o ProdutoService", () => {
   });
 
   describe("Quando atualizar um produto", () => {
-    it("Acumula alterações e mantém o produto na fila própria", async () => {
+    it("Deve acumular alterações e manter o produto na fila própria", async () => {
       const criado = await service.create(buildInput(produtorAprovadoId));
       await service.update(criado.id, { status: "APROVADO" });
       await service.update(criado.id, { nome: "Nome revisado" });
@@ -559,8 +690,8 @@ describe("Quando usar o ProdutoService", () => {
       { descricaoBreve: "Nova descrição breve" },
       { descricao: "Nova descrição completa do produto" },
       { valorCentavos: 9900 },
-      { fotosDivulgacao: [{ ...arquivoValido, url: "https://example.com/nova.jpg" }] },
-      { fotosAvaliacao: [{ ...arquivoValido, url: "https://example.com/nova.jpg" }] },
+      { fotosDivulgacao: [{ ...arquivoValido, url: JPEG_DATA_URL_2 }] },
+      { fotosAvaliacao: [{ ...arquivoValido, url: JPEG_DATA_URL_2 }] },
     ])("Deve retirar do catálogo e registrar alteração: %j", async (input) => {
       const criado = await service.create(buildInput(produtorAprovadoId));
       await service.update(criado.id, { status: "APROVADO" });
@@ -656,6 +787,76 @@ describe("Quando usar o ProdutoService", () => {
         service.update(criado.id, { motivoRejeicao: "Motivo inválido" }),
       ).rejects.toMatchObject({ statusCode: 400 });
     });
+
+    it("Deve remover as observações quando enviadas vazias", async () => {
+      const criado = await service.create(
+        buildInput(produtorAprovadoId, { observacoes: "Texto interno" }),
+      );
+
+      const atualizado = await service.update(criado.id, { observacoes: "  " });
+
+      expect(atualizado).not.toHaveProperty("observacoes");
+      expect(await service.getById(criado.id)).not.toHaveProperty("observacoes");
+    });
+
+    it("Deve limpar a origem da pendência e os campos alterados ao aprovar", async () => {
+      const criado = await service.create(buildInput(produtorAprovadoId));
+      await service.update(criado.id, { status: "APROVADO" });
+      const alterado = await service.update(criado.id, { nome: "Mel Premium" });
+      expect(alterado).toMatchObject({ origemPendencia: "ALTERACAO", camposAlterados: ["nome"] });
+
+      const aprovado = await service.update(criado.id, {
+        status: "APROVADO",
+        revisao: alterado.revisao,
+      });
+
+      expect(aprovado.origemPendencia).toBeUndefined();
+      expect(aprovado.camposAlterados).toEqual([]);
+      expect(aprovado.alteradoPor).toBe(alterado.alteradoPor);
+    });
+
+    it("Deve aceitar reenviar arquivo já salvo e validar arquivo novo", async () => {
+      const legado = { ...arquivoValido, url: "https://cdn.example.com/legado.jpg" };
+      const criado = await produtoRepository.create({
+        ...buildInput(produtorAprovadoId, { fotosDivulgacao: [legado] }),
+        ativo: true,
+        status: "PENDENTE",
+        destaque: false,
+      });
+
+      const mantido = await service.update(criado.id, {
+        fotosDivulgacao: [legado],
+        nome: "Mel Atualizado",
+      });
+      expect(mantido.fotosDivulgacao).toEqual([legado]);
+
+      await expect(
+        service.update(criado.id, {
+          fotosDivulgacao: [{ ...legado, url: "https://cdn.example.com/nova.jpg" }],
+        }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it("Deve validar arquivo já salvo reenviado com outro tipo de conteúdo", async () => {
+      const comprovante = {
+        url: PDF_DATA_URL,
+        contentType: "application/pdf",
+        nomeOriginal: "premio.pdf",
+      };
+      const criado = await service.create(
+        buildInput(produtorAprovadoId, {
+          premiacoes: [
+            { nome: "Prêmio", descricao: "Melhor produto", ano: 2024, comprovante },
+          ],
+        }),
+      );
+
+      await expect(
+        service.update(criado.id, {
+          fotosAvaliacao: [{ ...comprovante, contentType: "image/jpeg" }],
+        }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
   });
 
   describe("Quando remover um produto", () => {
@@ -689,6 +890,69 @@ describe("Quando usar o ProdutoService", () => {
       await expect(service.setDestaque(criado.id, true)).rejects.toMatchObject({
         statusCode: 400,
       });
+    });
+
+    it("Deve rejeitar destaque de produto cujo produtor não está no catálogo", async () => {
+      const criado = await service.create(buildInput(produtorAprovadoId));
+      await service.update(criado.id, { status: "APROVADO" });
+      await produtorRepository.update(produtorAprovadoId, { ativo: false });
+
+      await expect(service.setDestaque(criado.id, true)).rejects.toMatchObject({
+        statusCode: 400,
+      });
+      await expect(service.setDestaque(criado.id, false)).resolves.toMatchObject({
+        destaque: false,
+      });
+    });
+
+    it("Deve desfazer o destaque quando a recontagem passa do limite", async () => {
+      const criado = await service.create(buildInput(produtorAprovadoId));
+      await service.update(criado.id, { status: "APROVADO" });
+      jest
+        .spyOn(produtoRepository, "countDestaques")
+        .mockResolvedValueOnce(MAX_DESTAQUES - 1)
+        .mockResolvedValueOnce(MAX_DESTAQUES + 1);
+
+      await expect(service.setDestaque(criado.id, true)).rejects.toMatchObject({
+        statusCode: 400,
+        message: `Limite de ${MAX_DESTAQUES} destaques atingido — remova um destaque antes`,
+      });
+      expect((await service.getById(criado.id)).destaque).toBe(false);
+    });
+  });
+
+  describe("Quando o produtor sai do catálogo", () => {
+    async function seedProdutoDestacado(): Promise<string> {
+      const criado = await service.create(buildInput(produtorAprovadoId));
+      await service.update(criado.id, { status: "APROVADO" });
+      await service.setDestaque(criado.id, true);
+      return criado.id;
+    }
+
+    it.each([
+      {
+        caso: "rejeitado",
+        acao: (id: string, revisao: number) =>
+          produtorService.update(id, { status: "REJEITADO", motivoRejeicao: "Documentação", revisao }),
+      },
+      {
+        caso: "editado",
+        acao: (id: string, revisao: number) =>
+          produtorService.update(id, { historia: "Nova história", revisao }),
+      },
+      {
+        caso: "excluído",
+        acao: (id: string) => produtorService.remove(id),
+      },
+    ])("Deve tirar o destaque dos produtos quando o produtor é $caso", async ({ acao }) => {
+      const produtoId = await seedProdutoDestacado();
+      const produtor = await produtorService.getById(produtorAprovadoId);
+
+      await acao(produtorAprovadoId, produtor.revisao ?? 0);
+
+      expect((await service.getById(produtoId)).destaque).toBe(false);
+      await produtorRepository.update(produtorAprovadoId, { ativo: true, status: "APROVADO" });
+      expect((await service.listDestaques()).produtos.every((produto) => !produto.destaque)).toBe(true);
     });
   });
 });

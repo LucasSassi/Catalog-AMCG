@@ -32,6 +32,7 @@ import {
 } from "../../domain/produtor/entity/produtor.constants";
 import type { IProdutorService } from "../../domain/produtor/entity/interfaces/produtor.service.interface";
 import type { CadastrarProdutorInput } from "../../domain/produtor/entity/produtor.entity";
+import { optionalSiteSchema } from "./produtor.schemas";
 import {
   contaSemVinculo,
   vincularConta,
@@ -115,16 +116,6 @@ const redesSociaisSchema = z
     }
   });
 
-const optionalSiteSchema = z
-  .string()
-  .trim()
-  .url("Site inválido")
-  .optional()
-  .or(z.literal(""))
-  .transform((value) =>
-    value === "" || value === undefined ? undefined : value,
-  );
-
 const produtorSchema = z.object({
   nomeEmpresa: z.string().trim().min(1, "Nome da empresa é obrigatório"),
   municipioId: z.string().trim().min(1, "Município é obrigatório"),
@@ -175,7 +166,10 @@ const registroProdutoSchema = z
 const premiacaoSchema = z.object({
   nome: z.string().trim().min(1, "Nome da premiação é obrigatório"),
   descricao: z.string().trim().min(1, "Descrição da premiação é obrigatória"),
-  ano: z.coerce.number().int(),
+  ano: z
+    .number({ error: "Ano da premiação deve ser um número" })
+    .int("Ano da premiação deve ser um número inteiro")
+    .min(0, "Ano da premiação inválido"),
   comprovante: arquivoSchema,
 });
 
@@ -217,7 +211,10 @@ const produtoSchema = z.object({
       `Máximo de ${MAX_FOTOS_PRODUTO} fotos de divulgação`,
     ),
   premiacoes: z.array(premiacaoSchema),
-  valorCentavos: z.coerce.number().int().min(0, "Valor não pode ser negativo"),
+  valorCentavos: z
+    .number({ error: "Valor deve ser um número inteiro em centavos" })
+    .int("Valor deve ser um número inteiro em centavos")
+    .min(0, "Valor não pode ser negativo"),
   observacoes: z.string().trim().optional(),
 });
 

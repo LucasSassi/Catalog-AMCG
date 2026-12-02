@@ -3,6 +3,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../common/errors/app-error";
+import { MAX_ARQUIVO_BYTES, validarArquivoDataUrl } from "../../common/data-url";
 import type { IProdutorRepositoryRead } from "../../produtor/repository/produtor.repository.read";
 import {
   ANO_MIN,
@@ -43,14 +44,17 @@ import type {
   Produto,
   ProdutoCatalogo,
   ProdutoCatalogoDetalhe,
+  ProdutoCatalogoItem,
   RegistroProduto,
 } from "../entity/produto.entity";
+import type { Produtor } from "../../produtor/entity/produtor.entity";
 
 const CATALOG_DEFAULT_PAGE_SIZE = 12;
 const CATALOG_MAX_PAGE_SIZE = 20;
 const SIMILARES_QUANTIDADE = 3;
 const DO_PRODUTOR_DEFAULT_PAGE_SIZE = 3;
 const DO_PRODUTOR_MAX_PAGE_SIZE = 10;
+const MUNICIPIOS_CACHE_TTL_MS = 5 * 60 * 1000;
 import type { IProdutoRepositoryRead } from "../repository/produto.repository.read";
 import type { IProdutoRepositoryWrite } from "../repository/produto.repository.write";
 
@@ -64,6 +68,9 @@ export class ProdutoService implements IProdutoService {
   private readonly readRepository: IProdutoRepositoryRead;
   private readonly writeRepository: IProdutoRepositoryWrite;
   private readonly produtorReadRepository: IProdutorRepositoryRead;
+  private municipiosCache: { municipios: string[]; expiraEm: number } | null =
+    null;
+  private municipiosEmAndamento: Promise<string[]> | null = null;
 
   constructor(deps: ProdutoServiceDeps) {
     this.readRepository = deps.readRepository;
@@ -158,9 +165,8 @@ export class ProdutoService implements IProdutoService {
         : {}),
     });
 
-    const produtos = await this.mapProdutosCatalogo(page.items);
-    const municipios =
-      await this.produtorReadRepository.listMunicipiosAprovados();
+    const produtos = this.mapProdutosCatalogo(page.items);
+    const municipios = await this.listMunicipiosCatalogo();
 
     return {
       produtos,
@@ -178,7 +184,7 @@ export class ProdutoService implements IProdutoService {
       pageSize: MAX_DESTAQUES,
       destaque: true,
     });
-    const selecionados = await this.mapProdutosCatalogo(manuaisPage.items);
+    const selecionados = this.mapProdutosCatalogo(manuaisPage.items);
 
     if (selecionados.length >= MAX_DESTAQUES) {
       return { produtos: selecionados };
@@ -189,7 +195,7 @@ export class ProdutoService implements IProdutoService {
       selecionados.map((produto) => produto.id),
       faltam,
     );
-    const aleatoriosCatalogo = await this.mapProdutosCatalogo(aleatorios);
+    const aleatoriosCatalogo = this.mapProdutosCatalogo(aleatorios);
 
     return { produtos: [...selecionados, ...aleatoriosCatalogo] };
   }
@@ -202,7 +208,7 @@ export class ProdutoService implements IProdutoService {
       ? await this.readRepository.findById(produtoId)
       : null;
 
-    if (!produto) {
+    if (!produto || !(await this.estaPublico(produto))) {
       throw new NotFoundError("Produto não encontrado");
     }
 
@@ -212,7 +218,7 @@ export class ProdutoService implements IProdutoService {
       size: SIMILARES_QUANTIDADE,
     });
 
-    return { produtos: await this.mapProdutosCatalogo(sorteados) };
+    return { produtos: this.mapProdutosCatalogo(sorteados) };
   }
 
   async listDoProdutor(
@@ -233,7 +239,7 @@ export class ProdutoService implements IProdutoService {
       ...(excludeId ? { excludeIds: [excludeId] } : {}),
     });
 
-    const produtos = await this.mapProdutosCatalogo(page.items);
+    const produtos = this.mapProdutosCatalogo(page.items);
 
     return {
       produtos,
@@ -258,13 +264,11 @@ export class ProdutoService implements IProdutoService {
       throw new NotFoundError("Produto não encontrado");
     }
 
-    const fotoDivulgacao = produto.fotosDivulgacao[0];
+    const base = this.toProdutoCatalogo(this.toCatalogoItem(produto, produtor));
 
-    if (!fotoDivulgacao) {
+    if (!base) {
       throw new NotFoundError("Produto não encontrado");
     }
-
-    const base = this.toProdutoCatalogo(produto, produtor, fotoDivulgacao);
 
     return {
       ...base,
@@ -311,12 +315,16 @@ export class ProdutoService implements IProdutoService {
       );
     }
 
+    if (destaque && !(await this.produtorEstaVisivel(atual.produtorId))) {
+      throw new ValidationError(
+        "Somente produtos de produtores ativos e aprovados podem ser destacados",
+      );
+    }
+
     if (destaque && !atual.destaque) {
       const total = await this.readRepository.countDestaques();
       if (total >= MAX_DESTAQUES) {
-        throw new ValidationError(
-          "Limite de 3 destaques atingido — remova um destaque antes",
-        );
+        throw this.erroLimiteDestaques();
       }
     }
 
@@ -324,6 +332,14 @@ export class ProdutoService implements IProdutoService {
 
     if (!atualizado) {
       throw new NotFoundError("Produto não encontrado");
+    }
+
+    if (destaque && !atual.destaque) {
+      const total = await this.readRepository.countDestaques();
+      if (total > MAX_DESTAQUES) {
+        await this.writeRepository.update(id, { destaque: false });
+        throw this.erroLimiteDestaques();
+      }
     }
 
     return atualizado;
@@ -419,11 +435,11 @@ export class ProdutoService implements IProdutoService {
       fotosDivulgacao?: Arquivo[];
       premiacoes?: Premiacao[];
       valorCentavos?: number;
-      observacoes?: string;
+      observacoes?: string | null;
       status?: StatusProduto;
       motivoRejeicao?: string | null;
   revisao?: number;
-  origemPendencia?: "CADASTRO" | "ALTERACAO";
+  origemPendencia?: "CADASTRO" | "ALTERACAO" | null;
   camposAlterados?: string[];
   alteradoPor?: string;
   alteradoEm?: Date;
@@ -467,10 +483,19 @@ export class ProdutoService implements IProdutoService {
       data.registros = registros;
     }
 
+    const arquivosExistentes = new Map(
+      [
+        ...atual.fotosAvaliacao,
+        ...atual.fotosDivulgacao,
+        ...atual.premiacoes.map((premiacao) => premiacao.comprovante),
+      ].map((arquivo) => [arquivo.url, arquivo.contentType] as const),
+    );
+
     if (input.fotosAvaliacao !== undefined) {
       data.fotosAvaliacao = this.normalizeFotos(
         input.fotosAvaliacao,
         "fotosAvaliacao",
+        arquivosExistentes,
       );
     }
 
@@ -478,11 +503,15 @@ export class ProdutoService implements IProdutoService {
       data.fotosDivulgacao = this.normalizeFotos(
         input.fotosDivulgacao,
         "fotosDivulgacao",
+        arquivosExistentes,
       );
     }
 
     if (input.premiacoes !== undefined) {
-      data.premiacoes = this.normalizePremiacoes(input.premiacoes);
+      data.premiacoes = this.normalizePremiacoes(
+        input.premiacoes,
+        arquivosExistentes,
+      );
     }
 
     if (input.valorCentavos !== undefined) {
@@ -490,7 +519,7 @@ export class ProdutoService implements IProdutoService {
     }
 
     if (input.observacoes !== undefined) {
-      data.observacoes = this.normalizeObservacoes(input.observacoes);
+      data.observacoes = this.normalizeObservacoes(input.observacoes) ?? null;
     }
 
     const campos = ["nome", "descricaoBreve", "descricao", "valorCentavos", "fotosAvaliacao", "fotosDivulgacao"] as const;
@@ -505,6 +534,8 @@ export class ProdutoService implements IProdutoService {
     if (input.status === "APROVADO") {
       await this.assertProdutorAprovado(atual.produtorId);
       data.ativo = true;
+      data.origemPendencia = null;
+      data.camposAlterados = [];
     } else if (input.status !== undefined) {
       data.ativo = false;
       data.destaque = false;
@@ -578,6 +609,19 @@ export class ProdutoService implements IProdutoService {
     if (!removed) {
       throw new NotFoundError("Produto não encontrado");
     }
+  }
+
+  private async produtorEstaVisivel(produtorId: string): Promise<boolean> {
+    const produtor = await this.produtorReadRepository.findById(produtorId);
+    return produtor !== null && produtor.ativo && produtor.status === "APROVADO";
+  }
+
+  private async estaPublico(produto: Produto): Promise<boolean> {
+    return (
+      produto.ativo &&
+      produto.status === "APROVADO" &&
+      (await this.produtorEstaVisivel(produto.produtorId))
+    );
   }
 
   private async assertProdutorAprovado(produtorId: string): Promise<void> {
@@ -686,33 +730,36 @@ export class ProdutoService implements IProdutoService {
     return certificacao as CertificacaoCatalogo;
   }
 
-  private async mapProdutosCatalogo(
-    produtos: Produto[],
-  ): Promise<ProdutoCatalogo[]> {
-    if (produtos.length === 0) {
-      return [];
+  private async listMunicipiosCatalogo(): Promise<string[]> {
+    const agora = Date.now();
+
+    if (this.municipiosCache && this.municipiosCache.expiraEm > agora) {
+      return [...this.municipiosCache.municipios];
     }
 
-    const produtores = await this.produtorReadRepository.findByIds(
-      produtos.map((produto) => produto.produtorId),
-    );
-    const produtoresPorId = new Map(
-      produtores.map((produtor) => [produtor.id, produtor]),
-    );
+    this.municipiosEmAndamento ??= this.produtorReadRepository
+      .listMunicipiosAprovados()
+      .then((municipios) => {
+        this.municipiosCache = {
+          municipios,
+          expiraEm: agora + MUNICIPIOS_CACHE_TTL_MS,
+        };
+        return municipios;
+      })
+      .finally(() => {
+        this.municipiosEmAndamento = null;
+      });
 
-    return produtos.flatMap((produto) => {
-      const produtor = produtoresPorId.get(produto.produtorId);
-      const fotoDivulgacao = produto.fotosDivulgacao[0];
+    const municipios = await this.municipiosEmAndamento;
+    return [...municipios];
+  }
 
-      if (!produtor || !produtor.ativo || produtor.status !== "APROVADO") {
-        return [];
-      }
-
-      if (!fotoDivulgacao) {
-        return [];
-      }
-
-      return [this.toProdutoCatalogo(produto, produtor, fotoDivulgacao)];
+  private mapProdutosCatalogo(
+    itens: ProdutoCatalogoItem[],
+  ): ProdutoCatalogo[] {
+    return itens.flatMap((item) => {
+      const produtoCatalogo = this.toProdutoCatalogo(item);
+      return produtoCatalogo ? [produtoCatalogo] : [];
     });
   }
 
@@ -736,31 +783,56 @@ export class ProdutoService implements IProdutoService {
     return trimmed;
   }
 
-  private toProdutoCatalogo(
+  private toCatalogoItem(
     produto: Produto,
-    produtor: {
-      id: string;
-      nomeEmpresa: string;
-      endereco: { cidade: string };
-      contato: { telefone: string };
-    },
-    fotoDivulgacao: Arquivo,
-  ): ProdutoCatalogo {
+    produtor: Produtor,
+  ): ProdutoCatalogoItem {
+    const fotoDivulgacao = produto.fotosDivulgacao[0];
+
     return {
       id: produto.id,
+      produtorId: produto.produtorId,
       nome: produto.nome,
       descricaoBreve: produto.descricaoBreve,
       categoria: produto.categoria,
       unidadeMedida: produto.unidadeMedida,
       valorCentavos: produto.valorCentavos,
-      fotoDivulgacao,
+      ...(fotoDivulgacao !== undefined ? { fotoDivulgacao } : {}),
       destaque: produto.destaque,
       premiado: produto.premiacoes.length > 0,
       produtor: {
         id: produtor.id,
-        nome: produtor.nomeEmpresa,
-        municipio: produtor.endereco.cidade,
+        nomeEmpresa: produtor.nomeEmpresa,
+        cidade: produtor.endereco.cidade,
         telefone: produtor.contato.telefone,
+        ativo: produtor.ativo,
+        status: produtor.status,
+      },
+    };
+  }
+
+  private toProdutoCatalogo(item: ProdutoCatalogoItem): ProdutoCatalogo | null {
+    const { produtor, fotoDivulgacao } = item;
+
+    if (!fotoDivulgacao || !produtor.ativo || produtor.status !== "APROVADO") {
+      return null;
+    }
+
+    return {
+      id: item.id,
+      nome: item.nome,
+      descricaoBreve: item.descricaoBreve,
+      categoria: item.categoria,
+      unidadeMedida: item.unidadeMedida,
+      valorCentavos: item.valorCentavos,
+      fotoDivulgacao,
+      destaque: item.destaque,
+      premiado: item.premiado,
+      produtor: {
+        id: produtor.id,
+        nome: produtor.nomeEmpresa,
+        municipio: produtor.cidade,
+        telefone: produtor.telefone,
       },
     };
   }
@@ -860,6 +932,7 @@ export class ProdutoService implements IProdutoService {
   private normalizeFotos(
     fotos: Arquivo[],
     campo: "fotosAvaliacao" | "fotosDivulgacao",
+    arquivosExistentes: ReadonlyMap<string, string> = new Map(),
   ): Arquivo[] {
     if (!Array.isArray(fotos)) {
       throw new ValidationError(`${campo} inválidas`);
@@ -871,18 +944,28 @@ export class ProdutoService implements IProdutoService {
       );
     }
 
-    return fotos.map((foto) => this.normalizeArquivo(foto, CONTENT_TYPES_IMAGEM));
+    return fotos.map((foto) =>
+      this.normalizeArquivo(foto, CONTENT_TYPES_IMAGEM, arquivosExistentes),
+    );
   }
 
-  private normalizePremiacoes(premiacoes: Premiacao[]): Premiacao[] {
+  private normalizePremiacoes(
+    premiacoes: Premiacao[],
+    arquivosExistentes: ReadonlyMap<string, string> = new Map(),
+  ): Premiacao[] {
     if (!Array.isArray(premiacoes)) {
       throw new ValidationError("Premiações inválidas");
     }
 
-    return premiacoes.map((premiacao) => this.normalizePremiacao(premiacao));
+    return premiacoes.map((premiacao) =>
+      this.normalizePremiacao(premiacao, arquivosExistentes),
+    );
   }
 
-  private normalizePremiacao(premiacao: Premiacao): Premiacao {
+  private normalizePremiacao(
+    premiacao: Premiacao,
+    arquivosExistentes: ReadonlyMap<string, string>,
+  ): Premiacao {
     const nome = premiacao.nome.trim();
     const descricao = premiacao.descricao.trim();
 
@@ -903,6 +986,7 @@ export class ProdutoService implements IProdutoService {
       comprovante: this.normalizeArquivo(
         premiacao.comprovante,
         CONTENT_TYPES_COMPROVANTE,
+        arquivosExistentes,
       ),
     };
   }
@@ -910,6 +994,7 @@ export class ProdutoService implements IProdutoService {
   private normalizeArquivo(
     arquivo: Arquivo,
     allowedContentTypes: readonly string[],
+    arquivosExistentes: ReadonlyMap<string, string> = new Map(),
   ): Arquivo {
     const url = arquivo.url.trim();
     const contentType = arquivo.contentType.trim().toLowerCase();
@@ -917,12 +1002,6 @@ export class ProdutoService implements IProdutoService {
 
     if (!url) {
       throw new ValidationError("URL do arquivo é obrigatória");
-    }
-
-    try {
-      new URL(url);
-    } catch {
-      throw new ValidationError("URL do arquivo inválida");
     }
 
     if (!allowedContentTypes.includes(contentType)) {
@@ -933,7 +1012,20 @@ export class ProdutoService implements IProdutoService {
       throw new ValidationError("Nome original do arquivo é obrigatório");
     }
 
+    if (arquivosExistentes.get(url) !== contentType) {
+      validarArquivoDataUrl(url, {
+        contentType,
+        maxBytes: MAX_ARQUIVO_BYTES,
+      });
+    }
+
     return { url, contentType, nomeOriginal };
+  }
+
+  private erroLimiteDestaques(): ValidationError {
+    return new ValidationError(
+      `Limite de ${MAX_DESTAQUES} destaques atingido — remova um destaque antes`,
+    );
   }
 
   private assertAno(ano: number): void {

@@ -62,6 +62,13 @@ export const E164_PHONE_REGEX = /^\+[1-9]\d{7,14}$/;
 
 export const CEP_LENGTH = 8;
 
+export function normalizarNumeroCadPro(numero: string): string {
+  return numero
+    .trim()
+    .replace(/^CAD(?:[^0-9A-Za-z]*PRO)?[^0-9A-Za-z]*/i, "")
+    .replace(/[^0-9A-Za-z]/g, "");
+}
+
 export const CPF_LENGTH = 11;
 export const CNPJ_LENGTH = 14;
 

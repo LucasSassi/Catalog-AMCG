@@ -5,6 +5,7 @@ import type {
   StatusProduto,
   UnidadeMedida,
 } from "./produto.constants";
+import type { StatusProdutor } from "../../produtor/entity/produtor.constants";
 
 export interface Arquivo {
   url: string;
@@ -139,8 +140,31 @@ export interface CatalogoCursorFiltros {
   excludeIds?: string[];
 }
 
+export interface ProdutorDoProdutoCatalogo {
+  id: string;
+  nomeEmpresa: string;
+  cidade: string;
+  telefone: string;
+  ativo: boolean;
+  status: StatusProdutor;
+}
+
+export interface ProdutoCatalogoItem {
+  id: string;
+  produtorId: string;
+  nome: string;
+  descricaoBreve: string;
+  categoria: CategoriaProduto;
+  unidadeMedida: UnidadeMedida;
+  valorCentavos: number;
+  fotoDivulgacao?: Arquivo;
+  destaque: boolean;
+  premiado: boolean;
+  produtor: ProdutorDoProdutoCatalogo;
+}
+
 export interface CatalogoCursorPage {
-  items: Produto[];
+  items: ProdutoCatalogoItem[];
   nextLastItemId: string | null;
 }
 

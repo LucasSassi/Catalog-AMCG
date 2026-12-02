@@ -42,7 +42,7 @@ export function ProducerDetailPage() {
     <main className="bg-background-secondary py-10">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
         <div className="overflow-visible rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
-          <ProducerProfile producer={producer} />
+          <ProducerProfile key={producer.id} producer={producer} />
         </div>
 
         <SimilarProductsCarousel

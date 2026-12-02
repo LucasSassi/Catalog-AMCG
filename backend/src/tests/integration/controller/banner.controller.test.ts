@@ -3,9 +3,10 @@ import request from "supertest";
 import { createApp } from "../../../app";
 import { BannerService } from "../../../domain/banner/service/banner.service";
 import { InMemoryBannerRepository } from "../../mocks/banner.repository.mock";
+import { PNG_DATA_URL } from "../../mocks/arquivo.mock";
+import { criarUsuarioServiceComAdmins } from "../../mocks/usuario.service.mock";
 
 const JWT_SECRET = "test-secret";
-const PNG_DATA_URL = `data:image/png;base64,${Buffer.from("png").toString("base64")}`;
 
 function authHeader(role: "admin" | "usuario" = "admin"): string {
   const token = jwt.sign(
@@ -31,7 +32,11 @@ describe("Quando usar o BannerController (integration)", () => {
       readRepository: repository,
       writeRepository: repository,
     });
-    app = createApp({ jwtSecret: JWT_SECRET, bannerService });
+    app = createApp({
+      jwtSecret: JWT_SECRET,
+      bannerService,
+      usuarioService: criarUsuarioServiceComAdmins(JWT_SECRET, ["1"]),
+    });
   });
 
   it("Deve exigir admin para gerenciar banners", async () => {
@@ -71,6 +76,9 @@ describe("Quando usar o BannerController (integration)", () => {
 
     const vazio = await request(app).get("/api/banners/catalogo");
     expect(vazio.body).toHaveLength(0);
+
+    const imagemInativo = await request(app).get(`/api/banners/${id}/imagem`);
+    expect(imagemInativo.status).toBe(404);
 
     const removido = await request(app)
       .delete(`/api/banners/${id}`)

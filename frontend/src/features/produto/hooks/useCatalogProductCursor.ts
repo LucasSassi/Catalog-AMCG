@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CatalogProduct } from '../types'
+
+const EMPTY_PRODUCTS: CatalogProduct[] = []
 
 interface CursorPage {
   produtos: CatalogProduct[]
@@ -17,6 +19,13 @@ interface UseCatalogProductCursorOptions {
   errorMessage: string
 }
 
+interface LoadedPage {
+  request: object
+  products: CatalogProduct[]
+  hasNext: boolean
+  error: string
+}
+
 export function useCatalogProductCursor({
   enabled,
   pageSize,
@@ -24,37 +33,44 @@ export function useCatalogProductCursor({
   fetchPage,
   errorMessage,
 }: UseCatalogProductCursorOptions) {
-  const [products, setProducts] = useState<CatalogProduct[]>([])
   const [cursorStack, setCursorStack] = useState<Array<string | null>>([null])
-  const [hasNext, setHasNext] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [cursorResetKey, setCursorResetKey] = useState(resetKey)
+  const [loaded, setLoaded] = useState<LoadedPage | null>(null)
+
+  if (cursorResetKey !== resetKey) {
+    setCursorResetKey(resetKey)
+    setCursorStack([null])
+  }
+
+  if (!enabled && loaded !== null) {
+    setLoaded(null)
+  }
 
   const currentIndex = cursorStack.length - 1
   const lastItemId = cursorStack[currentIndex] ?? null
 
-  useEffect(() => {
-    setCursorStack([null])
-  }, [resetKey])
+  const request = useMemo(
+    () => ({ fetchPage, pageSize, lastItemId, errorMessage }),
+    [errorMessage, fetchPage, lastItemId, pageSize],
+  )
 
   useEffect(() => {
     if (!enabled) {
-      setProducts([])
-      setHasNext(false)
-      setIsLoading(false)
-      setError('')
       return
     }
 
     let isCurrent = true
-    setIsLoading(true)
 
-    fetchPage({ pageSize, lastItemId })
+    request
+      .fetchPage({ pageSize: request.pageSize, lastItemId: request.lastItemId })
       .then((response) => {
         if (isCurrent) {
-          setProducts(response.produtos)
-          setHasNext(response.hasNext)
-          setError('')
+          setLoaded({
+            request,
+            products: response.produtos,
+            hasNext: response.hasNext,
+            error: '',
+          })
         }
       })
       .catch((requestError) => {
@@ -62,24 +78,26 @@ export function useCatalogProductCursor({
           return
         }
 
-        setProducts([])
-        setHasNext(false)
-        if (requestError instanceof Error) {
-          setError(requestError.message)
-        } else {
-          setError(errorMessage)
-        }
-      })
-      .finally(() => {
-        if (isCurrent) {
-          setIsLoading(false)
-        }
+        setLoaded({
+          request,
+          products: [],
+          hasNext: false,
+          error:
+            requestError instanceof Error
+              ? requestError.message
+              : request.errorMessage,
+        })
       })
 
     return () => {
       isCurrent = false
     }
-  }, [enabled, errorMessage, fetchPage, lastItemId, pageSize])
+  }, [enabled, request])
+
+  const products = enabled ? (loaded?.products ?? EMPTY_PRODUCTS) : EMPTY_PRODUCTS
+  const hasNext = enabled ? (loaded?.hasNext ?? false) : false
+  const isLoading = enabled && loaded?.request !== request
+  const error = enabled ? (loaded?.error ?? '') : ''
 
   function goToPreviousPage(): void {
     if (cursorStack.length <= 1) {

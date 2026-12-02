@@ -1,4 +1,7 @@
-import type { Banner } from "../../domain/banner/entity/banner.entity";
+import type {
+  Banner,
+  BannerResumo,
+} from "../../domain/banner/entity/banner.entity";
 import type { IBannerRepositoryRead } from "../../domain/banner/repository/banner.repository.read";
 import type {
   CreateBannerData,
@@ -20,6 +23,25 @@ export class InMemoryBannerRepository
     return Array.from(this.items.values()).sort(
       (a, b) => a.ordem - b.ordem || a.createdAt.getTime() - b.createdAt.getTime(),
     );
+  }
+
+  async listResumo(): Promise<BannerResumo[]> {
+    const banners = Array.from(this.items.values()).sort(
+      (a, b) => a.ordem - b.ordem || a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+
+    return banners.map((banner) => ({
+      id: banner.id,
+      titulo: banner.titulo,
+      textoAlternativo: banner.textoAlternativo,
+      ...(banner.link ? { link: banner.link } : {}),
+      ativo: banner.ativo,
+      ordem: banner.ordem,
+      ...(banner.inicioEm ? { inicioEm: banner.inicioEm } : {}),
+      ...(banner.fimEm ? { fimEm: banner.fimEm } : {}),
+      temImagemMobile: Boolean(banner.imagemMobile),
+      updatedAt: banner.updatedAt,
+    }));
   }
 
   async create(data: CreateBannerData): Promise<Banner> {

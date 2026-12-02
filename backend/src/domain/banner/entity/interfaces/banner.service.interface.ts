@@ -16,5 +16,9 @@ export interface IBannerService {
   reordenar(ids: string[]): Promise<Banner[]>;
   remove(id: string): Promise<void>;
   listCatalogo(agora?: Date): Promise<BannerCatalogo[]>;
-  getImagem(id: string, variante: BannerVariante): Promise<BannerArquivo>;
+  getImagem(
+    id: string,
+    variante: BannerVariante,
+    agora?: Date,
+  ): Promise<BannerArquivo>;
 }

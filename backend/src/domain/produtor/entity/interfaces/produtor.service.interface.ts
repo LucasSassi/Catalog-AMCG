@@ -3,6 +3,7 @@ import type {
   CadastrarProdutorInput,
   CatalogoDestaquesProdutores,
   CatalogoProdutores,
+  CatalogoProdutoresFiltros,
   ListarProdutoresFiltros,
   Produtor,
   ProdutorCatalogo,
@@ -11,7 +12,7 @@ import type {
 export interface IProdutorService {
   create(input: CadastrarProdutorInput): Promise<Produtor>;
   list(filtros?: ListarProdutoresFiltros): Promise<Produtor[]>;
-  listCatalog(): Promise<CatalogoProdutores>;
+  listCatalog(filtros?: CatalogoProdutoresFiltros): Promise<CatalogoProdutores>;
   listDestaques(): Promise<CatalogoDestaquesProdutores>;
   getCatalogById(id: string): Promise<ProdutorCatalogo>;
   getById(id: string): Promise<Produtor>;

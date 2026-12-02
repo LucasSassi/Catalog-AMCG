@@ -1,7 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { PRODUCT_CATEGORY_LABELS } from '../constants'
 import type { CatalogFilters, ProductCategory } from '../types'
-import logoCatalogo from '../../../shared/assets/logo-catalogo-campos-gerais-branca.png'
+import logoCatalogo from '../../../shared/assets/logo-catalogo-campos-gerais-branca.webp'
 import premiadoBadge from '../../../shared/assets/premiado.png'
 
 interface CatalogFilterBarProps {
@@ -53,26 +59,27 @@ function getOptionClassName(isSelected: boolean): string {
   return `block w-full rounded-md px-3 py-2 text-left text-sm font-semibold transition lg:text-center ${stateClassName}`
 }
 
+function subscribeToDesktopFilterMedia(onChange: () => void): () => void {
+  const mediaQuery = window.matchMedia(DESKTOP_FILTER_MEDIA)
+
+  mediaQuery.addEventListener('change', onChange)
+  return () => mediaQuery.removeEventListener('change', onChange)
+}
+
+function getIsDesktopFilterLayout(): boolean {
+  return window.matchMedia(DESKTOP_FILTER_MEDIA).matches
+}
+
+function getIsDesktopFilterLayoutOnServer(): boolean {
+  return false
+}
+
 function useIsDesktopFilterLayout(): boolean {
-  const [isDesktop, setIsDesktop] = useState(() =>
-    typeof window !== 'undefined'
-      ? window.matchMedia(DESKTOP_FILTER_MEDIA).matches
-      : false,
+  return useSyncExternalStore(
+    subscribeToDesktopFilterMedia,
+    getIsDesktopFilterLayout,
+    getIsDesktopFilterLayoutOnServer,
   )
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia(DESKTOP_FILTER_MEDIA)
-
-    function handleChange(event: MediaQueryListEvent): void {
-      setIsDesktop(event.matches)
-    }
-
-    setIsDesktop(mediaQuery.matches)
-    mediaQuery.addEventListener('change', handleChange)
-    return () => mediaQuery.removeEventListener('change', handleChange)
-  }, [])
-
-  return isDesktop
 }
 
 function ChevronIcon({ isOpen }: { isOpen: boolean }) {

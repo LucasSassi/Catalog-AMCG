@@ -24,6 +24,20 @@ export interface Banner {
   updatedAt: Date;
 }
 
+/** Banner sem o conteúdo das imagens, para listagens leves. */
+export interface BannerResumo {
+  id: string;
+  titulo: string;
+  textoAlternativo: string;
+  link?: string;
+  ativo: boolean;
+  ordem: number;
+  inicioEm?: Date;
+  fimEm?: Date;
+  temImagemMobile: boolean;
+  updatedAt: Date;
+}
+
 export interface CadastrarBannerInput {
   titulo: string;
   textoAlternativo: string;

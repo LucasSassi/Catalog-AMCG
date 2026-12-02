@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom'
-import camposGerais from '../../shared/assets/campos-gerais.png'
+import camposGerais from '../../shared/assets/campos-gerais.webp'
 import idrLogo from '../../shared/assets/IDR-Logo.png'
 import sebraeLogo from '../../shared/assets/SEBRAE-logo.png'
 import uepgLogo from '../../shared/assets/UEPG-logo.png'
-import amcgLogo from '../../shared/assets/LOGO_AMCG.png'
+import amcgLogo from '../../shared/assets/logo-amcg.webp'
 
 export function AboutPage() {
   return (

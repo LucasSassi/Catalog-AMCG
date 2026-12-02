@@ -66,21 +66,27 @@ export function SimilarProductsCarousel({
   const visibleCount = useVisibleCount()
   const [startIndex, setStartIndex] = useState(0)
   const [isAnimating, setIsAnimating] = useState(false)
-  const [skipTransition, setSkipTransition] = useState(false)
-  const pendingEdge = useRef<'start' | 'end' | null>(null)
+  const [skipTransition, setSkipTransition] = useState(true)
+  const [pendingEdge, setPendingEdge] = useState<'start' | 'end' | null>(null)
+  const [windowProducts, setWindowProducts] = useState(products)
+  const [windowVisibleCount, setWindowVisibleCount] = useState(visibleCount)
   const animationTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useEffect(() => {
+  if (windowProducts !== products || windowVisibleCount !== visibleCount) {
+    setWindowProducts(products)
+    setWindowVisibleCount(visibleCount)
     setSkipTransition(true)
     setIsAnimating(false)
+    setStartIndex(
+      pendingEdge === 'end' ? Math.max(0, products.length - visibleCount) : 0,
+    )
+    setPendingEdge(null)
+  }
 
-    if (pendingEdge.current === 'end') {
-      const lastWindowStart = Math.max(0, products.length - visibleCount)
-      setStartIndex(lastWindowStart)
-    } else {
-      setStartIndex(0)
+  useEffect(() => {
+    if (!skipTransition) {
+      return
     }
-    pendingEdge.current = null
 
     const frame = requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -91,7 +97,7 @@ export function SimilarProductsCarousel({
     return () => {
       cancelAnimationFrame(frame)
     }
-  }, [products, visibleCount])
+  }, [skipTransition])
 
   useEffect(() => {
     return () => {
@@ -143,7 +149,7 @@ export function SimilarProductsCarousel({
       return
     }
 
-    pendingEdge.current = 'end'
+    setPendingEdge('end')
     onPrevious()
   }
 
@@ -161,7 +167,7 @@ export function SimilarProductsCarousel({
       return
     }
 
-    pendingEdge.current = 'start'
+    setPendingEdge('start')
     onNext()
   }
 
@@ -264,16 +270,18 @@ export function ProductCarouselCard({ product }: { product: CatalogProduct }) {
         <p className="min-w-0 truncate text-[15px] font-extrabold text-foreground sm:text-lg">
           {formatCurrency(product.valorCentavos)}
         </p>
-        <a
-          href={whatsappUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Comprar ${product.nome} pelo WhatsApp`}
-          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-secondary-background text-sm font-bold text-primary-darker transition hover:bg-primary hover:text-white sm:px-4"
-        >
-          <WhatsAppIcon size={16} />
-          <span className="hidden sm:inline">WhatsApp</span>
-        </a>
+        {whatsappUrl ? (
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Comprar ${product.nome} pelo WhatsApp`}
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-secondary-background text-sm font-bold text-primary-darker transition hover:bg-primary hover:text-white sm:px-4"
+          >
+            <WhatsAppIcon size={16} />
+            <span className="hidden sm:inline">WhatsApp</span>
+          </a>
+        ) : null}
       </div>
     </article>
   )

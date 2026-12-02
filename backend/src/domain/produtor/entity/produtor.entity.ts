@@ -96,8 +96,47 @@ export interface ProdutorCatalogo {
   site?: string;
 }
 
+export interface ProdutorResumo {
+  id: string;
+  nomeEmpresa: string;
+  cidade: string;
+  destaque: boolean;
+  ativo: boolean;
+  status: StatusProdutor;
+  logo?: Arquivo;
+  primeiraFoto?: Arquivo;
+}
+
+export interface CatalogoProdutoresCursorFiltros {
+  pageSize: number;
+  lastItemId?: string;
+}
+
+export interface CatalogoProdutoresCursorPage {
+  items: ProdutorResumo[];
+  nextLastItemId: string | null;
+}
+
+export interface CatalogoProdutoresFiltros {
+  pageSize?: number;
+  lastItemId?: string;
+}
+
+/** Capa do card: o logo ou, sem logo, a primeira foto. */
+export interface ProdutorCatalogoResumo {
+  id: string;
+  nome: string;
+  municipio: string;
+  destaque: boolean;
+  logo?: Arquivo;
+  foto?: Arquivo;
+}
+
 export interface CatalogoProdutores {
-  produtores: ProdutorCatalogo[];
+  produtores: ProdutorCatalogoResumo[];
+  pageSize: number;
+  nextLastItemId: string | null;
+  hasNext: boolean;
 }
 
 export interface CatalogoDestaquesProdutores {

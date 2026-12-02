@@ -1,5 +1,5 @@
 import { Link, Outlet } from 'react-router-dom'
-import logoFooter from '../shared/assets/logo-catalogo-campos-gerais-branca.png'
+import logoFooter from '../shared/assets/logo-catalogo-campos-gerais-branca.webp'
 import { CatalogHeader } from './CatalogHeader'
 import { ScrollToHash } from './ScrollToHash'
 

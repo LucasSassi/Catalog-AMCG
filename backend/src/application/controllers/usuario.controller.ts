@@ -22,30 +22,46 @@ import {
   LOGIN_RATE_LIMIT,
 } from "../middleware/rate-limit.middleware";
 
+const MAX_NOME_LENGTH = 120;
+const MAX_EMAIL_LENGTH = 254;
+const MAX_SENHA_LENGTH = 128;
+
+const nomeSchema = z
+  .string()
+  .trim()
+  .min(1, "Nome é obrigatório")
+  .max(MAX_NOME_LENGTH, `Nome deve ter no máximo ${MAX_NOME_LENGTH} caracteres`);
+
+const emailSchema = z
+  .string()
+  .trim()
+  .max(MAX_EMAIL_LENGTH, `E-mail deve ter no máximo ${MAX_EMAIL_LENGTH} caracteres`)
+  .email("E-mail inválido");
+
+const senhaSchema = z
+  .string()
+  .min(MIN_SENHA_LENGTH, `Senha deve ter no mínimo ${MIN_SENHA_LENGTH} caracteres`)
+  .max(MAX_SENHA_LENGTH, `Senha deve ter no máximo ${MAX_SENHA_LENGTH} caracteres`);
+
 const cadastrarSchema = z.object({
-  nome: z.string().trim().min(1, "Nome é obrigatório"),
-  email: z.string().trim().email("E-mail inválido"),
-  senha: z
-    .string()
-    .min(MIN_SENHA_LENGTH, `Senha deve ter no mínimo ${MIN_SENHA_LENGTH} caracteres`),
+  nome: nomeSchema,
+  email: emailSchema,
+  senha: senhaSchema,
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().email("E-mail inválido"),
-  senha: z.string().min(1, "Senha é obrigatória"),
+  email: emailSchema,
+  senha: z
+    .string()
+    .min(1, "Senha é obrigatória")
+    .max(MAX_SENHA_LENGTH, `Senha deve ter no máximo ${MAX_SENHA_LENGTH} caracteres`),
 });
 
 const atualizarSchema = z
   .object({
-    nome: z.string().trim().min(1, "Nome é obrigatório").optional(),
-    email: z.string().trim().email("E-mail inválido").optional(),
-    senha: z
-      .string()
-      .min(
-        MIN_SENHA_LENGTH,
-        `Senha deve ter no mínimo ${MIN_SENHA_LENGTH} caracteres`,
-      )
-      .optional(),
+    nome: nomeSchema.optional(),
+    email: emailSchema.optional(),
+    senha: senhaSchema.optional(),
   })
   .refine(
     (data) =>
@@ -87,7 +103,7 @@ export function createUsuarioController(
 ): Router {
   const router = Router();
   const { usuarioService, jwtSecret } = options;
-  const requireAdmin = createRequireAdmin(jwtSecret);
+  const requireAdmin = createRequireAdmin(jwtSecret, usuarioService);
   const loginLimiter =
     options.loginLimiter ?? createRateLimiter(LOGIN_RATE_LIMIT);
   const cadastrarLimiter =
@@ -182,9 +198,9 @@ export function createUsuarioController(
   router.delete(
     "/:id",
     requireAdmin,
-    async (request: Request, response: Response, next: NextFunction) => {
+    async (request: AuthenticatedRequest, response: Response, next: NextFunction) => {
       try {
-        await usuarioService.remove(getRouteId(request));
+        await usuarioService.remove(request.userId!, getRouteId(request));
         response.status(204).send();
       } catch (error) {
         next(error);

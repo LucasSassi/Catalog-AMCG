@@ -15,6 +15,10 @@ import {
   ValidationError,
 } from "../../domain/common/errors/app-error";
 import type { IProdutoService } from "../../domain/produto/entity/interfaces/produto.service.interface";
+import {
+  MAX_DESCRICAO_BREVE_LENGTH,
+  MAX_FOTOS,
+} from "../../domain/produto/entity/produto.constants";
 import { UsuarioModel } from "../../infraestructure/db/mongo/models/usuario.model";
 import { ProdutorModel } from "../../infraestructure/db/mongo/models/produtor.model";
 import { ProdutoModel } from "../../infraestructure/db/mongo/models/produto.model";
@@ -28,25 +32,50 @@ import {
 const file = z
   .object({
     url: z.string().min(1),
-    contentType: z.string().min(1),
-    nomeOriginal: z.string().min(1),
+    contentType: z.string().min(1).max(100, "Tipo de arquivo inválido"),
+    nomeOriginal: z
+      .string()
+      .min(1)
+      .max(255, "Nome do arquivo deve ter no máximo 255 caracteres"),
   })
   .strict();
 const changes = z
   .object({
-    nome: z.string().optional(),
-    descricaoBreve: z.string().optional(),
-    descricao: z.string().optional(),
+    nome: z
+      .string()
+      .max(200, "Nome do produto deve ter no máximo 200 caracteres")
+      .optional(),
+    descricaoBreve: z
+      .string()
+      .max(
+        MAX_DESCRICAO_BREVE_LENGTH,
+        `Descrição breve deve ter no máximo ${MAX_DESCRICAO_BREVE_LENGTH} caracteres`,
+      )
+      .optional(),
+    descricao: z
+      .string()
+      .max(10000, "Descrição deve ter no máximo 10000 caracteres")
+      .optional(),
     valorCentavos: z.number().int().min(0).optional(),
-    fotosAvaliacao: z.array(file).optional(),
-    fotosDivulgacao: z.array(file).optional(),
+    fotosAvaliacao: z
+      .array(file)
+      .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de avaliação`)
+      .optional(),
+    fotosDivulgacao: z
+      .array(file)
+      .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de divulgação`)
+      .optional(),
     revisao: z.number().int().min(0),
   })
   .strict();
 const paging = z.object({
   pageSize: z.coerce.number().int().min(1).max(20).default(12),
   lastItemId: z.string().refine(isValidObjectId).optional(),
-  busca: z.string().trim().default(""),
+  busca: z
+    .string()
+    .trim()
+    .max(100, "Busca deve ter no máximo 100 caracteres")
+    .default(""),
 });
 const id = (value: unknown) => {
   if (typeof value !== "string" || !isValidObjectId(value))
@@ -118,16 +147,18 @@ export function createContaController(
   });
   router.post(
     "/minha-conta/pre-cadastro/consultar",
+    auth,
     lookupLimiter,
     wrap(async (req, res) => {
-      res.json(await preCadastro.consultar(undefined, req.body));
+      res.json(await preCadastro.consultar(id(req.userId), req.body));
     }),
   );
   router.post(
     "/minha-conta/pre-cadastro/verificar",
+    auth,
     lookupLimiter,
     wrap(async (req, res) => {
-      res.json(await preCadastro.verificar(undefined, req.body));
+      res.json(await preCadastro.verificar(id(req.userId), req.body));
     }),
   );
   router.post(
@@ -136,7 +167,14 @@ export function createContaController(
     lookupLimiter,
     wrap(async (req, res) => {
       const body = parse(
-        z.object({ confirmacaoToken: z.string().min(1) }).strict(),
+        z
+          .object({
+            confirmacaoToken: z
+              .string()
+              .min(1)
+              .max(4000, "Confirmação inválida"),
+          })
+          .strict(),
         req.body,
       );
       res.json(

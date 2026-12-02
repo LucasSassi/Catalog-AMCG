@@ -4,8 +4,11 @@ import type { Product } from '../features/produto/types'
 import type { ReviewProducersState } from '../features/produtor/hooks/useReviewProducers'
 import type { Producer } from '../features/produtor/types'
 import { useToast } from '../shared/hooks/useToast'
+import type { BatchResult } from '../shared/lib/batch-result'
 
 type UndoFn = () => Promise<unknown>
+type BuildUndo = (appliedIds: string[]) => UndoFn
+type OnPartialFailure = (failedIds: string[]) => void
 
 function snapshot(item: Producer | Product) {
   return {
@@ -27,22 +30,30 @@ export function useBackofficeActions(
   const lastUndo = useRef<UndoFn | null>(null)
 
   async function run(
-    action: () => Promise<boolean>,
+    action: () => Promise<BatchResult>,
     success: string,
-    undo: UndoFn | null,
+    buildUndo: BuildUndo | null,
     failure: string,
+    partialLabel = '',
+    onPartialFailure?: OnPartialFailure,
   ): Promise<boolean> {
-    const ok = await action()
+    const { applied, failed } = await action()
 
-    if (!ok) {
+    if (applied.length === 0) {
+      lastUndo.current = null
       showToast({ message: failure, tone: 'error' })
       return false
     }
 
+    const undo = buildUndo ? buildUndo(applied) : null
+    const isPartial = failed.length > 0
     lastUndo.current = undo
 
     showToast({
-      message: success,
+      message: isPartial
+        ? `${applied.length} de ${applied.length + failed.length} ${partialLabel}. Tente de novo os demais.`
+        : success,
+      ...(isPartial ? { tone: 'error' as const } : {}),
       ...(undo
         ? {
             actionLabel: 'Desfazer',
@@ -54,7 +65,11 @@ export function useBackofficeActions(
         : {}),
     })
 
-    return true
+    if (isPartial) {
+      onPartialFailure?.(failed)
+    }
+
+    return !isPartial
   }
 
   function undoLast(): boolean {
@@ -69,7 +84,10 @@ export function useBackofficeActions(
     return true
   }
 
-  function approveProducers(list: Producer[]) {
+  function approveProducers(
+    list: Producer[],
+    onPartialFailure?: OnPartialFailure,
+  ) {
     const previous = list.map(snapshot)
     const message =
       list.length === 1
@@ -79,8 +97,13 @@ export function useBackofficeActions(
     return run(
       () => producers.approveMany(list),
       message,
-      () => producers.restore(previous),
+      (appliedIds) => () =>
+        producers.restore(
+          previous.filter((item) => appliedIds.includes(item.id)),
+        ),
       'Não foi possível aprovar. Tente de novo.',
+      'produtores aprovados',
+      onPartialFailure,
     )
   }
 
@@ -90,7 +113,7 @@ export function useBackofficeActions(
     return run(
       () => producers.reject(producer.id, motivo, producer.revisao ?? 0),
       `${producer.nomeEmpresa} rejeitado`,
-      () => producers.restore(previous),
+      () => () => producers.restore(previous),
       'Não foi possível rejeitar. Tente de novo.',
     )
   }
@@ -103,7 +126,7 @@ export function useBackofficeActions(
       next
         ? `${producer.nomeEmpresa} em destaque`
         : `Destaque removido de ${producer.nomeEmpresa}`,
-      () => producers.toggleDestaque(producer.id, !next),
+      () => () => producers.toggleDestaque(producer.id, !next),
       'Não foi possível atualizar o destaque.',
     )
   }
@@ -114,7 +137,7 @@ export function useBackofficeActions(
     return run(
       () => products.approve(product.id, product.revisao ?? 0),
       `${product.nome} aprovado`,
-      () => products.restore(previous),
+      () => () => products.restore(previous),
       'Não foi possível aprovar. Tente de novo.',
     )
   }
@@ -125,12 +148,16 @@ export function useBackofficeActions(
     return run(
       () => products.reject(product.id, motivo, product.revisao ?? 0),
       `${product.nome} rejeitado`,
-      () => products.restore(previous),
+      () => () => products.restore(previous),
       'Não foi possível rejeitar. Tente de novo.',
     )
   }
 
-  function setProductsAtivo(list: Product[], ativo: boolean) {
+  function setProductsAtivo(
+    list: Product[],
+    ativo: boolean,
+    onPartialFailure?: OnPartialFailure,
+  ) {
     const ids = list.map((product) => product.id)
     const message =
       list.length === 1
@@ -140,8 +167,10 @@ export function useBackofficeActions(
     return run(
       () => products.setAtivoMany(ids, ativo),
       message,
-      () => products.setAtivoMany(ids, !ativo),
+      (appliedIds) => () => products.setAtivoMany(appliedIds, !ativo),
       'Não foi possível atualizar a vitrine.',
+      ativo ? 'produtos de volta à vitrine' : 'produtos ocultados',
+      onPartialFailure,
     )
   }
 
@@ -153,7 +182,7 @@ export function useBackofficeActions(
       next
         ? `${product.nome} em destaque`
         : `Destaque removido de ${product.nome}`,
-      () => products.toggleDestaque(product.id, !next),
+      () => () => products.toggleDestaque(product.id, !next),
       'Não foi possível atualizar o destaque.',
     )
   }

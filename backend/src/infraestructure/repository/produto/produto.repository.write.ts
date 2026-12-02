@@ -32,10 +32,25 @@ export class ProdutoRepositoryWrite implements IProdutoRepositoryWrite {
   async update(id: string, data: UpdateProdutoData): Promise<Produto | null> {
     const { revisaoEsperada, ...values } = data;
     const payload: Record<string, unknown> = { ...values, $inc: { revisao: 1 } };
+    const unsetFields: Record<string, string> = {};
 
     if (data.motivoRejeicao === null) {
-      payload.$unset = { motivoRejeicao: "" };
+      unsetFields.motivoRejeicao = "";
       delete payload.motivoRejeicao;
+    }
+
+    if (data.observacoes === null) {
+      unsetFields.observacoes = "";
+      delete payload.observacoes;
+    }
+
+    if (data.origemPendencia === null) {
+      unsetFields.origemPendencia = "";
+      delete payload.origemPendencia;
+    }
+
+    if (Object.keys(unsetFields).length > 0) {
+      payload.$unset = unsetFields;
     }
 
     const document = await ProdutoModel.findOneAndUpdate({ _id: id, ...(revisaoEsperada !== undefined ? { $or: [{ revisao: revisaoEsperada }, ...(revisaoEsperada === 0 ? [{ revisao: { $exists: false } }] : [])] } : {}) }, payload, {
@@ -59,5 +74,12 @@ export class ProdutoRepositoryWrite implements IProdutoRepositoryWrite {
   async hardDelete(id: string): Promise<boolean> {
     const document = await ProdutoModel.findByIdAndDelete(id).exec();
     return document !== null;
+  }
+
+  async removerDestaquesDoProdutor(produtorId: string): Promise<void> {
+    await ProdutoModel.updateMany(
+      { produtorId, destaque: true },
+      { $set: { destaque: false } },
+    ).exec();
   }
 }

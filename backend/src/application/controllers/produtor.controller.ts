@@ -4,6 +4,7 @@ import {
   type Request,
   type Response,
 } from "express";
+import { isValidObjectId } from "mongoose";
 import { z } from "zod";
 import { ValidationError } from "../../domain/common/errors/app-error";
 import {
@@ -25,7 +26,6 @@ import {
 import type { IProdutorService } from "../../domain/produtor/entity/interfaces/produtor.service.interface";
 import {
   type AuthenticatedRequest,
-  createAuthMiddleware,
   createRequireAdmin,
 } from "../middleware/auth.middleware";
 
@@ -93,6 +93,15 @@ const listQuerySchema = z.object({
   status: z.enum(STATUS_PRODUTOR).optional(),
 });
 
+const catalogQuerySchema = z.object({
+  pageSize: z.coerce.number().int().min(1).max(24).optional(),
+  lastItemId: z
+    .string()
+    .trim()
+    .refine(isValidObjectId, "Identificador inválido")
+    .optional(),
+});
+
 const destaqueSchema = z.object({
   destaque: z.boolean(),
 });
@@ -125,14 +134,14 @@ export function createProdutorController(
 ): Router {
   const router = Router();
   const { produtorService, jwtSecret } = options;
-  const requireAuth = createAuthMiddleware(jwtSecret);
   const requireAdmin = createRequireAdmin(jwtSecret);
 
   router.get(
     "/catalogo",
-    async (_request: Request, response: Response, next: NextFunction) => {
+    async (request: Request, response: Response, next: NextFunction) => {
       try {
-        const catalogo = await produtorService.listCatalog();
+        const filtros = parseOrThrow(catalogQuerySchema, request.query);
+        const catalogo = await produtorService.listCatalog(filtros);
         response.status(200).json(catalogo);
       } catch (error) {
         next(error);
@@ -168,7 +177,7 @@ export function createProdutorController(
 
   router.post(
     "/",
-    requireAuth,
+    requireAdmin,
     async (request: Request, response: Response, next: NextFunction) => {
       try {
         const body = parseOrThrow(cadastrarSchema, request.body);

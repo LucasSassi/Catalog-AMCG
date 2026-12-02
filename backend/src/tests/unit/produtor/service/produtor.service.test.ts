@@ -1,15 +1,25 @@
 import { ProdutorService } from "../../../../domain/produtor/service/produtor.service";
 import type { CadastrarProdutorInput } from "../../../../domain/produtor/entity/produtor.entity";
 import { InMemoryProdutorRepository } from "../../../mocks/produtor.repository.mock";
+import { InMemoryProdutoRepository } from "../../../mocks/produto.repository.mock";
+import {
+  JPEG_DATA_URL,
+  JPEG_DATA_URL_2,
+  PNG_DATA_URL,
+  WEBP_DATA_URL,
+  dataUrlComTamanho,
+} from "../../../mocks/arquivo.mock";
+import { MAX_ARQUIVO_BYTES } from "../../../../domain/common/data-url";
+import { MAX_DESTAQUES } from "../../../../domain/produtor/entity/produtor.constants";
 
 const fotoPadrao = {
-  url: "https://cdn.example.com/foto-1.jpg",
+  url: JPEG_DATA_URL_2,
   contentType: "image/jpeg",
   nomeOriginal: "foto-1.jpg",
 };
 
 const logoPadrao = {
-  url: "https://cdn.example.com/logo.jpg",
+  url: JPEG_DATA_URL,
   contentType: "image/jpeg",
   nomeOriginal: "logo.jpg",
 };
@@ -43,19 +53,22 @@ function buildInput(
 
 describe("Quando usar o ProdutorService", () => {
   let repository: InMemoryProdutorRepository;
+  let produtoRepository: InMemoryProdutoRepository;
   let service: ProdutorService;
 
   beforeEach(() => {
     repository = new InMemoryProdutorRepository();
+    produtoRepository = new InMemoryProdutoRepository();
     service = new ProdutorService({
       readRepository: repository,
       writeRepository: repository,
+      produtoWriteRepository: produtoRepository,
     });
   });
 
 
-  describe("Revisão de alterações do perfil", () => {
-    it("Acumula campos modificados até a nova decisão", async () => {
+  describe("Quando revisar alterações do perfil", () => {
+    it("Deve acumular campos modificados até a nova decisão", async () => {
       const criado = await service.create(buildInput());
       await service.update(criado.id, { status: "APROVADO" });
       await service.update(criado.id, { nomeEmpresa: "Nome revisado" });
@@ -66,7 +79,7 @@ describe("Quando usar o ProdutorService", () => {
       expect(await service.list({ status: "ALTERADO" })).toHaveLength(1);
     });
 
-    it("Permite remover logo e fotos na edição e exige reaprovação", async () => {
+    it("Deve permitir remover logo e fotos na edição e exigir reaprovação", async () => {
       const created = await service.create(buildInput());
       const approved = await service.update(created.id, { status: "APROVADO" });
       const edited = await service.update(created.id, { logo: null, fotos: [], revisao: approved.revisao });
@@ -78,7 +91,7 @@ describe("Quando usar o ProdutorService", () => {
       expect(unchanged).toMatchObject({ status: "APROVADO", ativo: true, fotos: [] });
       expect(unchanged.logo).toBeUndefined();
     });
-    it("Mantém imagens existentes quando não são enviadas na edição", async () => {
+    it("Deve manter imagens existentes quando não são enviadas na edição", async () => {
       const created = await service.create(buildInput());
       const edited = await service.update(created.id, { historia: "História atualizada" });
       expect(edited.logo).toEqual(created.logo);
@@ -87,8 +100,8 @@ describe("Quando usar o ProdutorService", () => {
 
     it.each([
       { nomeEmpresa: "Novo nome" }, { historia: "Nova história" },
-      { logo: { ...logoPadrao, url: "https://example.com/nova-logo.jpg" } },
-      { fotos: [{ ...fotoPadrao, url: "https://example.com/nova-foto.jpg" }] },
+      { logo: { ...logoPadrao, url: dataUrlComTamanho(16) } },
+      { fotos: [{ ...fotoPadrao, url: dataUrlComTamanho(32) }] },
       { contato: { telefone: "+5542988888888", email: "novo@example.com" } },
       { municipioId: "Castro" },
       { documento: { tipo: "CPF" as const, numero: "12345678901" } },
@@ -97,7 +110,7 @@ describe("Quando usar o ProdutorService", () => {
       { exibirEndereco: false },
       { redesSociais: [{ tipo: "INSTAGRAM" as const, handle: "@fazenda" }] },
       { site: "https://fazenda.example.com" },
-    ])("Oculta perfil alterado até reaprovação: %j", async input => {
+    ])("Deve ocultar perfil alterado até reaprovação: %j", async input => {
       const created = await service.create(buildInput());
       const approved = await service.update(created.id, { status: "APROVADO" });
       const edited = await service.update(created.id, { ...input, autorId: "usuario-1", revisao: approved.revisao });
@@ -107,13 +120,13 @@ describe("Quando usar o ProdutorService", () => {
       const reviewed = await service.update(created.id, { status: "APROVADO", revisao: edited.revisao });
       expect(reviewed).toMatchObject({ status: "APROVADO", ativo: true });
     });
-    it("Mantém publicação quando os dados normalizados não mudam", async () => {
+    it("Deve manter publicação quando os dados normalizados não mudam", async () => {
       const created = await service.create(buildInput());
       const approved = await service.update(created.id, { status: "APROVADO" });
       const edited = await service.update(created.id, { nomeEmpresa: ` ${created.nomeEmpresa} `, historia: ` ${created.historia} `, revisao: approved.revisao });
       expect(edited).toMatchObject({ status: "APROVADO", ativo: true });
     });
-    it("Mantém a aprovação ao reenviar todo o perfil sem alterações", async () => {
+    it("Deve manter a aprovação ao reenviar todo o perfil sem alterações", async () => {
       const input = buildInput({
         registros: [{ tipo: "SIM", numero: "SIM-123", dataEmissao: new Date("2025-01-02"), dataValidade: new Date("2028-01-02") }],
         redesSociais: [{ tipo: "INSTAGRAM", handle: "@fazenda" }],
@@ -124,7 +137,7 @@ describe("Quando usar o ProdutorService", () => {
       const unchanged = await service.update(created.id, { ...input, banner: null, revisao: approved.revisao });
       expect(unchanged).toMatchObject({ status: "APROVADO", ativo: true });
     });
-    it("Remove site, redes e datas de registro e exige aprovação", async () => {
+    it("Deve remover site, redes e datas de registro e exigir aprovação", async () => {
       const created = await service.create(buildInput({
         registros: [{ tipo: "SIM", numero: "SIM-123", dataValidade: new Date("2028-01-02") }],
         redesSociais: [{ tipo: "FACEBOOK", handle: "fazenda" }],
@@ -139,19 +152,128 @@ describe("Quando usar o ProdutorService", () => {
       expect(edited.registros[0].dataValidade).toBeUndefined();
       expect(edited.camposAlterados).toEqual(expect.arrayContaining(["registros", "redesSociais", "site"]));
     });
-    it("Impede publicação de conteúdo alterado na mesma operação", async () => {
+    it("Deve impedir publicação de conteúdo alterado na mesma operação", async () => {
       const created = await service.create(buildInput());
       await expect(service.update(created.id, { nomeEmpresa: "Alterado", status: "APROVADO" })).rejects.toMatchObject({ statusCode: 400 });
     });
-    it("Permite corrigir perfil rejeitado e reenviar para revisão", async () => {
+    it("Deve permitir corrigir perfil rejeitado e reenviar para revisão", async () => {
       const created = await service.create(buildInput());
       await service.update(created.id, { status: "REJEITADO", motivoRejeicao: "Corrigir história" });
       const edited = await service.update(created.id, { historia: "História corrigida" });
       expect(edited).toMatchObject({ status: "ALTERADO", ativo: false });
       expect(edited.motivoRejeicao).toBeUndefined();
     });
+    it("Deve limpar a origem da pendência e os campos alterados ao aprovar", async () => {
+      const created = await service.create(buildInput());
+      const approved = await service.update(created.id, { status: "APROVADO" });
+      const edited = await service.update(created.id, { historia: "Nova história", autorId: "usuario-1", revisao: approved.revisao });
+      expect(edited).toMatchObject({ origemPendencia: "ALTERACAO", camposAlterados: ["historia"] });
+
+      const reviewed = await service.update(created.id, { status: "APROVADO", revisao: edited.revisao });
+
+      expect(reviewed.origemPendencia).toBeUndefined();
+      expect(reviewed.camposAlterados).toEqual([]);
+      expect(reviewed.alteradoPor).toBe("usuario-1");
+      expect(await service.list({ status: "ALTERADO" })).toHaveLength(0);
+    });
+    it("Deve aceitar reenviar arquivo já salvo e validar arquivo novo", async () => {
+      const legado = { ...logoPadrao, url: "https://cdn.example.com/legado.jpg" };
+      const dados = await service.create(buildInput());
+      const criado = await repository.create({ ...dados, documento: { tipo: "CPF", numero: "98765432100" }, registros: [{ tipo: "SIM", numero: "REG-LEGADO" }], logo: legado });
+
+      const mantido = await service.update(criado.id, { logo: legado, historia: "História nova" });
+      expect(mantido.logo).toEqual(legado);
+
+      await expect(
+        service.update(criado.id, { logo: { ...legado, url: "https://cdn.example.com/nova.jpg" } }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it("Deve validar arquivo já salvo reenviado com outro tipo de conteúdo", async () => {
+      const logo = { url: PNG_DATA_URL, contentType: "image/png", nomeOriginal: "logo.png" };
+      const criado = await service.create(buildInput({ logo }));
+
+      await expect(
+        service.update(criado.id, { fotos: [{ ...logo, contentType: "image/jpeg" }] }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
   });
   describe("Quando cadastrar um produtor", () => {
+    it.each([
+      { caso: "URL http", logo: { ...logoPadrao, url: "https://cdn.example.com/logo.jpg" } },
+      { caso: "URL javascript", logo: { ...logoPadrao, url: "javascript:alert(1)" } },
+      { caso: "tipo do data URL diferente do declarado", logo: { ...logoPadrao, url: PNG_DATA_URL } },
+      { caso: "conteúdo que não é JPEG", logo: { ...logoPadrao, url: `data:image/jpeg;base64,${Buffer.from("texto").toString("base64")}` } },
+      { caso: "arquivo acima do limite", logo: { ...logoPadrao, url: dataUrlComTamanho(MAX_ARQUIVO_BYTES + 1) } },
+    ])("Deve rejeitar logo inválida: $caso", async ({ logo }) => {
+      await expect(service.create(buildInput({ logo }))).rejects.toMatchObject({
+        statusCode: 400,
+      });
+    });
+
+    it("Deve aceitar logo em WebP", async () => {
+      const logo = { url: WEBP_DATA_URL, contentType: "image/webp", nomeOriginal: "logo.webp" };
+      await expect(service.create(buildInput({ logo }))).resolves.toMatchObject({ logo });
+    });
+
+    it.each(["javascript:alert(1)", "ftp://fazenda.example.com"])(
+      "Deve rejeitar site fora de http/https: %s",
+      async (site) => {
+        await expect(service.create(buildInput({ site }))).rejects.toMatchObject({
+          statusCode: 400,
+        });
+      },
+    );
+
+    it("Deve normalizar o CAD/PRO e detectar duplicidade em outros formatos", async () => {
+      const criado = await service.create(
+        buildInput({ documento: { tipo: "CAD_PRO", numero: " CAD-123.456 " } }),
+      );
+      expect(criado.documento).toEqual({ tipo: "CAD_PRO", numero: "123456" });
+
+      for (const numero of ["123456", "cad 123 456", "CAD/PRO 123-456"]) {
+        await expect(
+          service.create(
+            buildInput({
+              documento: { tipo: "CAD_PRO", numero },
+              registros: [{ tipo: "SIM", numero: `REG-${numero}` }],
+            }),
+          ),
+        ).rejects.toMatchObject({ statusCode: 409 });
+      }
+    });
+
+    it("Deve detectar duplicidade com CAD/PRO gravado no formato antigo", async () => {
+      const dados = await service.create(buildInput());
+      await repository.create({ ...dados, logo: logoPadrao, documento: { tipo: "CAD_PRO", numero: "CAD-777" }, registros: [{ tipo: "SIM", numero: "REG-ANTIGO" }] });
+
+      await expect(
+        service.create(
+          buildInput({
+            documento: { tipo: "CAD_PRO", numero: "777" },
+            registros: [{ tipo: "SIM", numero: "REG-NOVO" }],
+          }),
+        ),
+      ).rejects.toMatchObject({ statusCode: 409 });
+    });
+
+    it("Deve manter o CAD/PRO antigo do próprio produtor sem marcar alteração", async () => {
+      const dados = await service.create(buildInput());
+      const antigo = await repository.create({ ...dados, logo: logoPadrao, documento: { tipo: "CAD_PRO", numero: "CAD-888" }, registros: [{ tipo: "SIM", numero: "REG-888" }], status: "APROVADO" });
+
+      const atualizado = await service.update(antigo.id, {
+        documento: { tipo: "CAD_PRO", numero: "888" },
+      });
+
+      expect(atualizado).toMatchObject({ status: "APROVADO", ativo: true });
+    });
+
+    it("Deve impedir CAD/PRO vazio depois de normalizado", async () => {
+      await expect(
+        service.create(buildInput({ documento: { tipo: "CAD_PRO", numero: "CAD-" } })),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
     it("Deve criar o produtor com status PENDENTE e ativo true", async () => {
       const produtor = await service.create(buildInput());
 
@@ -380,51 +502,126 @@ describe("Quando usar o ProdutorService", () => {
   });
 
   describe("Quando listar o catálogo público", () => {
-    it("Deve retornar perfil público com várias fotos", async () => {
+    async function criarAprovado(indice: number, overrides: Partial<CadastrarProdutorInput> = {}) {
+      const criado = await service.create(
+        buildInput({
+          nomeEmpresa: `Fazenda ${indice}`,
+          documento: { tipo: "CNPJ", numero: `1234567800019${indice}` },
+          registros: [{ tipo: "SIM", numero: `REG-${indice}` }],
+          ...overrides,
+        }),
+      );
+      await service.update(criado.id, { status: "APROVADO" });
+      return criado;
+    }
+
+    it("Deve retornar o resumo do card sem fotos extras, história ou contato", async () => {
       const fotos = [
         fotoPadrao,
         {
-          url: "https://cdn.example.com/foto-2.jpg",
+          url: PNG_DATA_URL,
           contentType: "image/png",
           nomeOriginal: "foto-2.png",
         },
       ];
-      const criado = await service.create(
-        buildInput({
-          fotos,
-          redesSociais: [
-            { tipo: "INSTAGRAM", handle: "@fazenda" },
-            { tipo: "FACEBOOK", handle: "fazenda.oficial" },
-          ],
-          site: "https://fazenda.example.com",
-        }),
-      );
-      await service.update(criado.id, { status: "APROVADO" });
+      const criado = await criarAprovado(1, { fotos });
 
       const catalogo = await service.listCatalog();
 
-      expect(catalogo.produtores).toHaveLength(1);
-      expect(catalogo.produtores[0]).toMatchObject({
-        id: criado.id,
-        nome: "Fazenda Campos Gerais",
-        municipio: "Ponta Grossa",
-        historia: "Produtor familiar dos Campos Gerais com tradição artesanal.",
-        logo: logoPadrao,
-        fotos,
-        endereco: {
-          bairro: "Centro",
-          cidade: "Ponta Grossa",
-          estado: "PR",
-        },
-        redesSociais: [
-          { tipo: "INSTAGRAM", handle: "@fazenda" },
-          { tipo: "FACEBOOK", handle: "fazenda.oficial" },
-        ],
-        site: "https://fazenda.example.com",
+      expect(catalogo).toMatchObject({
+        pageSize: 12,
+        nextLastItemId: null,
+        hasNext: false,
       });
-      expect(catalogo.produtores[0]).not.toHaveProperty("documento");
-      expect(catalogo.produtores[0]).not.toHaveProperty("contato");
+      expect(catalogo.produtores).toEqual([
+        {
+          id: criado.id,
+          nome: "Fazenda 1",
+          municipio: "Ponta Grossa",
+          destaque: false,
+          logo: logoPadrao,
+        },
+      ]);
     });
+
+    it("Deve usar a primeira foto como capa quando o produtor não tem logo", async () => {
+      const criado = await criarAprovado(1);
+      await repository.update(criado.id, { logo: null });
+
+      const catalogo = await service.listCatalog();
+
+      expect(catalogo.produtores[0]).toEqual({
+        id: criado.id,
+        nome: "Fazenda 1",
+        municipio: "Ponta Grossa",
+        destaque: false,
+        foto: fotoPadrao,
+      });
+    });
+
+    it("Deve paginar por cursor sem repetir nem pular produtores", async () => {
+      for (let indice = 1; indice <= 5; indice += 1) {
+        await criarAprovado(indice);
+      }
+      await service.create(
+        buildInput({
+          nomeEmpresa: "Fazenda Pendente",
+          documento: { tipo: "CNPJ", numero: "99999999000199" },
+          registros: [{ tipo: "SIM", numero: "REG-PENDENTE" }],
+        }),
+      );
+
+      const primeira = await service.listCatalog({ pageSize: 2 });
+      const segunda = await service.listCatalog({
+        pageSize: 2,
+        lastItemId: primeira.nextLastItemId!,
+      });
+      const terceira = await service.listCatalog({
+        pageSize: 2,
+        lastItemId: segunda.nextLastItemId!,
+      });
+
+      expect(primeira.hasNext).toBe(true);
+      expect(segunda.hasNext).toBe(true);
+      expect(terceira).toMatchObject({ hasNext: false, nextLastItemId: null });
+      const nomes = [primeira, segunda, terceira].flatMap((pagina) =>
+        pagina.produtores.map((produtor) => produtor.nome),
+      );
+      expect(nomes).toEqual([
+        "Fazenda 5",
+        "Fazenda 4",
+        "Fazenda 3",
+        "Fazenda 2",
+        "Fazenda 1",
+      ]);
+    });
+
+    it("Deve descartar produtor inativo mesmo que o repositório o devolva", async () => {
+      jest.spyOn(repository, "listCatalogResumoCursor").mockResolvedValue({
+        items: [
+          {
+            id: "1",
+            nomeEmpresa: "Fazenda Inativa",
+            cidade: "Castro",
+            destaque: false,
+            ativo: false,
+            status: "APROVADO",
+          },
+        ],
+        nextLastItemId: null,
+      });
+
+      expect((await service.listCatalog()).produtores).toEqual([]);
+    });
+
+    it.each([0, 25, 1.5])(
+      "Deve rejeitar pageSize inválido: %p",
+      async (pageSize) => {
+        await expect(service.listCatalog({ pageSize })).rejects.toMatchObject({
+          statusCode: 400,
+        });
+      },
+    );
   });
 
   describe("Quando buscar produtor do catálogo por id", () => {
@@ -486,7 +683,7 @@ describe("Quando usar o ProdutorService", () => {
   describe("Quando atualizar um produtor", () => {
     it("Deve salvar, expor no catálogo e remover o banner do produtor", async () => {
       const banner = {
-        url: "data:image/jpeg;base64,AAAA",
+        url: dataUrlComTamanho(8),
         contentType: "image/jpeg",
         nomeOriginal: "banner.jpg",
       };
@@ -626,7 +823,51 @@ describe("Quando usar o ProdutorService", () => {
 
       await expect(service.setDestaque(quarto.id, true)).rejects.toMatchObject({
         statusCode: 400,
+        message: `Limite de ${MAX_DESTAQUES} destaques atingido — remova um destaque antes`,
       });
+    });
+
+    it("Deve desfazer o destaque quando a recontagem passa do limite", async () => {
+      const criado = await service.create(buildInput());
+      await service.update(criado.id, { status: "APROVADO" });
+      jest
+        .spyOn(repository, "countDestaques")
+        .mockResolvedValueOnce(MAX_DESTAQUES - 1)
+        .mockResolvedValueOnce(MAX_DESTAQUES + 1);
+
+      await expect(service.setDestaque(criado.id, true)).rejects.toMatchObject({
+        statusCode: 400,
+      });
+      expect((await service.getById(criado.id)).destaque).toBe(false);
+    });
+  });
+
+  describe("Quando o produtor sai do catálogo", () => {
+    it("Deve tirar o destaque dos produtos dele e manter o de outros produtores", async () => {
+      const criado = await service.create(buildInput());
+      const aprovado = await service.update(criado.id, { status: "APROVADO" });
+      const base = {
+        nome: "Mel",
+        descricaoBreve: "Mel",
+        descricao: "Mel",
+        categoria: "MEL_E_DERIVADOS" as const,
+        unidadeMedida: "KG" as const,
+        registros: [],
+        fotosAvaliacao: [fotoPadrao],
+        fotosDivulgacao: [fotoPadrao],
+        premiacoes: [],
+        valorCentavos: 100,
+        ativo: true,
+        status: "APROVADO" as const,
+        destaque: true,
+      };
+      const doProdutor = await produtoRepository.create({ ...base, produtorId: criado.id });
+      const deOutro = await produtoRepository.create({ ...base, produtorId: "outro" });
+
+      await service.update(criado.id, { status: "REJEITADO", motivoRejeicao: "Documentação", revisao: aprovado.revisao });
+
+      expect((await produtoRepository.findById(doProdutor.id))?.destaque).toBe(false);
+      expect((await produtoRepository.findById(deOutro.id))?.destaque).toBe(true);
     });
   });
 });

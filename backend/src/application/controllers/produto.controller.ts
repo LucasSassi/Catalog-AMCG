@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { isValidObjectId } from "mongoose";
 import { z } from "zod";
 import { ValidationError } from "../../domain/common/errors/app-error";
 import {
@@ -45,9 +46,22 @@ const registroSchema = z
 const premiacaoSchema = z.object({
   nome: z.string().trim().min(1, "Nome da premiação é obrigatório"),
   descricao: z.string().trim().min(1, "Descrição da premiação é obrigatória"),
-  ano: z.coerce.number().int(),
+  ano: z
+    .number({ error: "Ano da premiação deve ser um número" })
+    .int("Ano da premiação deve ser um número inteiro")
+    .min(0, "Ano da premiação inválido"),
   comprovante: arquivoSchema,
 });
+
+const valorCentavosSchema = z
+  .number({ error: "Valor deve ser um número inteiro em centavos" })
+  .int("Valor deve ser um número inteiro em centavos")
+  .min(0, "Valor não pode ser negativo");
+
+const objectIdSchema = z
+  .string()
+  .trim()
+  .refine(isValidObjectId, "Identificador inválido");
 
 const descricaoBreveSchema = z
     .string()
@@ -78,7 +92,7 @@ const cadastrarSchema = z.object({
     .min(MIN_FOTOS, `Ao menos ${MIN_FOTOS} foto de divulgação é obrigatória`)
     .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de divulgação`),
   premiacoes: z.array(premiacaoSchema),
-  valorCentavos: z.coerce.number().int().min(0, "Valor não pode ser negativo"),
+  valorCentavos: valorCentavosSchema,
   observacoes: z.string().trim().optional(),
 });
 
@@ -111,11 +125,7 @@ const atualizarSchema = z
       .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de divulgação`)
       .optional(),
     premiacoes: z.array(premiacaoSchema).optional(),
-    valorCentavos: z.coerce
-      .number()
-      .int()
-      .min(0, "Valor não pode ser negativo")
-      .optional(),
+    valorCentavos: valorCentavosSchema.optional(),
     observacoes: z.string().trim().optional(),
     status: z.enum(STATUS_PRODUTO).optional(),
     motivoRejeicao: z.string().trim().optional(),
@@ -172,7 +182,7 @@ const catalogQuerySchema = z.object({
       value === undefined ? undefined : value === "true",
     ),
   pageSize: z.coerce.number().int().min(1).max(20).optional(),
-  lastItemId: z.string().trim().min(1).optional(),
+  lastItemId: objectIdSchema.optional(),
 });
 
 const similaresQuerySchema = z.object({
@@ -183,7 +193,7 @@ const doProdutorQuerySchema = z.object({
   produtorId: z.string().trim().min(1, "Produtor é obrigatório"),
   excludeId: z.string().trim().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(10).optional(),
-  lastItemId: z.string().trim().min(1).optional(),
+  lastItemId: objectIdSchema.optional(),
 });
 
 const destaqueSchema = z.object({

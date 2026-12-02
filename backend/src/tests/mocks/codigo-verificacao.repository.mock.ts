@@ -8,36 +8,72 @@ import type {
   IEmailSender,
 } from "../../application/services/email/email-sender";
 
+function sequenciaDoId(id: string): number {
+  return Number(id.replace(/^desafio-/, ""));
+}
+
+function compararOrdem(
+  a: Pick<CodigoVerificacao, "id" | "criadoEm">,
+  b: Pick<CodigoVerificacao, "id" | "criadoEm">,
+): number {
+  return (
+    a.criadoEm.getTime() - b.criadoEm.getTime() ||
+    sequenciaDoId(a.id) - sequenciaDoId(b.id)
+  );
+}
+
 export class InMemoryCodigoVerificacaoRepository
   implements ICodigoVerificacaoRepository
 {
   readonly items = new Map<string, CodigoVerificacao>();
+  readonly substituidos = new Map<string, CodigoVerificacao>();
   private sequence = 1;
 
   constructor(private readonly agora: () => Date = () => new Date()) {}
 
-  async findUltimoPorProdutor(
+  async findPrimeiroRecentePorProdutor(
     produtorId: string,
+    desde: Date,
+    maximoTentativas: number,
   ): Promise<CodigoVerificacao | null> {
-    const doProdutor = [...this.items.values()]
-      .filter((item) => item.produtorId === produtorId)
-      .sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime());
-    return doProdutor[0] ?? null;
+    const recentes = [...this.items.values()]
+      .filter(
+        (item) =>
+          item.produtorId === produtorId &&
+          item.criadoEm.getTime() > desde.getTime() &&
+          item.tentativas < maximoTentativas,
+      )
+      .sort(compararOrdem);
+    return recentes[0] ?? null;
   }
 
   async findById(id: string): Promise<CodigoVerificacao | null> {
     return this.items.get(id) ?? null;
   }
 
-  async substituir(
-    data: CriarCodigoVerificacaoData,
-  ): Promise<CodigoVerificacao> {
+  async invalidarOutros(produtorId: string, manterId: string): Promise<void> {
     for (const [id, item] of this.items) {
-      if (item.produtorId === data.produtorId) this.items.delete(id);
+      if (item.produtorId === produtorId && id !== manterId) {
+        this.items.delete(id);
+        this.substituidos.set(id, item);
+      }
     }
+  }
+
+  async invalidar(id: string): Promise<boolean> {
+    const item = this.items.get(id);
+    if (!item) return false;
+    this.items.delete(id);
+    this.substituidos.set(id, item);
+    return true;
+  }
+
+  async criar(data: CriarCodigoVerificacaoData): Promise<CodigoVerificacao> {
     const item: CodigoVerificacao = {
       id: `desafio-${this.sequence++}`,
-      ...data,
+      produtorId: data.produtorId,
+      codigoHash: data.codigoHash,
+      expiraEm: data.expiraEm,
       tentativas: 0,
       criadoEm: this.agora(),
     };
@@ -45,15 +81,29 @@ export class InMemoryCodigoVerificacaoRepository
     return item;
   }
 
-  async registrarTentativa(id: string): Promise<number> {
+  async contarDesde(
+    produtorId: string,
+    desde: Date,
+    ate?: Pick<CodigoVerificacao, "id" | "criadoEm">,
+  ): Promise<number> {
+    return [...this.items.values(), ...this.substituidos.values()].filter(
+      (item) =>
+        item.produtorId === produtorId &&
+        item.criadoEm.getTime() >= desde.getTime() &&
+        (!ate || compararOrdem(item, ate) <= 0),
+    ).length;
+  }
+
+  async registrarTentativa(id: string, maximo: number): Promise<number | null> {
     const item = this.items.get(id);
-    if (!item) return Number.POSITIVE_INFINITY;
+    if (!item || item.tentativas >= maximo) return null;
     item.tentativas += 1;
     return item.tentativas;
   }
 
   async delete(id: string): Promise<void> {
     this.items.delete(id);
+    this.substituidos.delete(id);
   }
 }
 

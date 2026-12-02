@@ -6,6 +6,8 @@ import { ProdutorService } from "../../../domain/produtor/service/produtor.servi
 import { ProdutoService } from "../../../domain/produto/service/produto.service";
 import { InMemoryProdutorRepository } from "../../mocks/produtor.repository.mock";
 import { InMemoryProdutoRepository } from "../../mocks/produto.repository.mock";
+import { criarUsuarioServiceComAdmins } from "../../mocks/usuario.service.mock";
+import { JPEG_DATA_URL } from "../../mocks/arquivo.mock";
 
 const JWT_SECRET = "test-secret";
 
@@ -21,7 +23,7 @@ function authHeader(
 }
 
 const arquivoValido = {
-  url: "https://example.com/foto.jpg",
+  url: JPEG_DATA_URL,
   contentType: "image/jpeg",
   nomeOriginal: "foto.jpg",
 };
@@ -83,11 +85,12 @@ describe("Quando usar o InscricaoController (integration)", () => {
       .spyOn(UsuarioModel, "findOneAndUpdate")
       .mockResolvedValue({ id: "user-1" } as never);
     produtorRepository = new InMemoryProdutorRepository();
-    produtoRepository = new InMemoryProdutoRepository();
+    produtoRepository = new InMemoryProdutoRepository(produtorRepository);
 
     const produtorService = new ProdutorService({
       readRepository: produtorRepository,
       writeRepository: produtorRepository,
+      produtoWriteRepository: produtoRepository,
     });
     const produtoService = new ProdutoService({
       readRepository: produtoRepository,
@@ -99,10 +102,11 @@ describe("Quando usar o InscricaoController (integration)", () => {
       jwtSecret: JWT_SECRET,
       produtorService,
       produtoService,
+      usuarioService: criarUsuarioServiceComAdmins(JWT_SECRET, ["admin-1"]),
     });
   });
 
-  it("Não cria outra inscrição para conta já vinculada", async () => {
+  it("Deve impedir outra inscrição para conta já vinculada", async () => {
     jest
       .spyOn(UsuarioModel, "findById")
       .mockResolvedValue({ id: "user-1", produtorId: "existente" } as never);
@@ -113,7 +117,7 @@ describe("Quando usar o InscricaoController (integration)", () => {
     expect(response.status).toBe(409);
     expect(await produtorRepository.list()).toHaveLength(0);
   });
-  it("Desfaz a inscrição se o vínculo mudar durante a criação", async () => {
+  it("Deve desfazer a inscrição se o vínculo mudar durante a criação", async () => {
     jest.spyOn(UsuarioModel, "findOneAndUpdate").mockResolvedValue(null);
     const response = await request(app)
       .post("/api/inscricoes")
@@ -232,5 +236,40 @@ describe("Quando usar o InscricaoController (integration)", () => {
       });
 
     expect(produtoUsuario.status).toBe(403);
+  });
+
+  it.each([
+    { caso: "valorCentavos nulo", produto: { valorCentavos: null } },
+    { caso: "valorCentavos vazio", produto: { valorCentavos: "" } },
+    {
+      caso: "ano da premiação vazio",
+      produto: {
+        premiacoes: [
+          { nome: "Prêmio", descricao: "Melhor mel", ano: "", comprovante: arquivoValido },
+        ],
+      },
+    },
+  ])("Deve retornar 400 para $caso", async ({ produto }) => {
+    const payload = buildInscricaoPayload();
+    const response = await request(app)
+      .post("/api/inscricoes")
+      .set("Authorization", authHeader())
+      .send({ ...payload, produtos: [{ ...payload.produtos[0], ...produto }] });
+
+    expect(response.status).toBe(400);
+    expect(await produtorRepository.list()).toHaveLength(0);
+  });
+
+  it("Deve retornar 400 para site com javascript:", async () => {
+    const payload = buildInscricaoPayload();
+    const response = await request(app)
+      .post("/api/inscricoes")
+      .set("Authorization", authHeader())
+      .send({
+        ...payload,
+        produtor: { ...payload.produtor, site: "javascript:alert(1)" },
+      });
+
+    expect(response.status).toBe(400);
   });
 });

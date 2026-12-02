@@ -52,6 +52,11 @@ export class ProdutorRepositoryWrite implements IProdutorRepositoryWrite {
       delete payload.motivoRejeicao;
     }
 
+    if (data.origemPendencia === null) {
+      unsetFields.origemPendencia = "";
+      delete payload.origemPendencia;
+    }
+
     if (data.logo === null) {
       unsetFields.logo = "";
       delete payload.logo;

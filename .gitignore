@@ -2,6 +2,7 @@
 node_modules
 dist
 dist-ssr
+dist-scripts
 *.local
 npm-debug.log*
-backend/scripts/
+backend/scripts/dados-planilha/

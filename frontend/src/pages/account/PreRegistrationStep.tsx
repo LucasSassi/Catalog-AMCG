@@ -102,7 +102,7 @@ export function PreRegistrationStep({
     try {
       const response = await apiRequest<LookupResponse>(
         '/api/minha-conta/pre-cadastro/consultar',
-        { method: 'POST', body: documento },
+        { method: 'POST', authenticated: true, body: documento },
       )
       if (response.encontrado && response.verificacaoId) {
         setResult(null)
@@ -155,6 +155,7 @@ export function PreRegistrationStep({
         '/api/minha-conta/pre-cadastro/verificar',
         {
           method: 'POST',
+          authenticated: true,
           body: { verificacaoId: verification.verificacaoId, codigo: code },
         },
       )

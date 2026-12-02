@@ -2,27 +2,26 @@ import { useEffect, useState } from 'react'
 import { getCatalogProducer } from '../api/producers'
 import type { CatalogProducer } from '../types'
 
+interface LoadedProducer {
+  id: string
+  producer: CatalogProducer | null
+  error: string
+}
+
 export function useCatalogProducer(id: string | undefined) {
-  const [producer, setProducer] = useState<CatalogProducer | null>(null)
-  const [isLoading, setIsLoading] = useState(Boolean(id))
-  const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState<LoadedProducer | null>(null)
 
   useEffect(() => {
     if (!id) {
-      setProducer(null)
-      setIsLoading(false)
-      setError('')
       return
     }
 
     let isCurrent = true
-    setIsLoading(true)
 
     getCatalogProducer(id)
       .then((response) => {
         if (isCurrent) {
-          setProducer(response)
-          setError('')
+          setLoaded({ id, producer: response, error: '' })
         }
       })
       .catch((requestError) => {
@@ -30,17 +29,14 @@ export function useCatalogProducer(id: string | undefined) {
           return
         }
 
-        setProducer(null)
-        if (requestError instanceof Error) {
-          setError(requestError.message)
-        } else {
-          setError('Não foi possível carregar o produtor.')
-        }
-      })
-      .finally(() => {
-        if (isCurrent) {
-          setIsLoading(false)
-        }
+        setLoaded({
+          id,
+          producer: null,
+          error:
+            requestError instanceof Error
+              ? requestError.message
+              : 'Não foi possível carregar o produtor.',
+        })
       })
 
     return () => {
@@ -48,5 +44,13 @@ export function useCatalogProducer(id: string | undefined) {
     }
   }, [id])
 
-  return { producer, isLoading, error }
+  if (!id) {
+    return { producer: null, isLoading: false, error: '' }
+  }
+
+  return {
+    producer: loaded?.producer ?? null,
+    isLoading: loaded?.id !== id,
+    error: loaded?.error ?? '',
+  }
 }

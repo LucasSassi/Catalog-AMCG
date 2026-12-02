@@ -30,7 +30,7 @@ export interface CreateProdutoData {
 
 export interface UpdateProdutoData {
   revisao?: number;
-  origemPendencia?: "CADASTRO" | "ALTERACAO";
+  origemPendencia?: "CADASTRO" | "ALTERACAO" | null;
   camposAlterados?: string[];
   alteradoPor?: string;
   alteradoEm?: Date;
@@ -46,7 +46,7 @@ export interface UpdateProdutoData {
   fotosDivulgacao?: Arquivo[];
   premiacoes?: Premiacao[];
   valorCentavos?: number;
-  observacoes?: string;
+  observacoes?: string | null;
   ativo?: boolean;
   status?: StatusProduto;
   destaque?: boolean;
@@ -58,4 +58,5 @@ export interface IProdutoRepositoryWrite {
   update(id: string, data: UpdateProdutoData): Promise<Produto | null>;
   softDelete(id: string): Promise<Produto | null>;
   hardDelete(id: string): Promise<boolean>;
+  removerDestaquesDoProdutor(produtorId: string): Promise<void>;
 }

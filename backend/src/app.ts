@@ -3,11 +3,13 @@ import { createContaController } from "./application/controllers/conta.controlle
 import type { IEmailSender } from "./application/services/email/email-sender";
 import type { ICodigoVerificacaoRepository } from "./application/services/verificacao/codigo-verificacao.repository";
 import express, { type Express } from "express";
+import helmet from "helmet";
 import { createBannerController } from "./application/controllers/banner.controller";
 import { createInscricaoController } from "./application/controllers/inscricao.controller";
 import { createProdutorController } from "./application/controllers/produtor.controller";
 import { createProdutoController } from "./application/controllers/produto.controller";
 import { createUsuarioController } from "./application/controllers/usuario.controller";
+import { registrarVerificadorUsuario } from "./application/middleware/auth.middleware";
 import { errorHandler } from "./application/middleware/error-handler.middleware";
 import {
   CADASTRAR_RATE_LIMIT,
@@ -24,6 +26,7 @@ import type { IBannerService } from "./domain/banner/entity/interfaces/banner.se
 import type { IProdutorService } from "./domain/produtor/entity/interfaces/produtor.service.interface";
 import type { IProdutoService } from "./domain/produto/entity/interfaces/produto.service.interface";
 import type { IUsuarioService } from "./domain/usuario/entity/interfaces/usuario.service.interface";
+import { verificarConexaoMongo } from "./infraestructure/db/mongo/connection";
 
 const JSON_BODY_LIMIT = "10mb";
 
@@ -43,10 +46,13 @@ export interface CreateAppOptions {
   /** Envio do código de verificação do pré-cadastro (padrão: log no console). */
   emailSender?: IEmailSender;
   codigosVerificacao?: ICodigoVerificacaoRepository;
+  /** Verificação do banco usada por `/api/health` (padrão: ping no Mongo). */
+  verificarBanco?: () => Promise<boolean>;
 }
 
 export function createApp(options: CreateAppOptions): Express {
   const app = express();
+  app.disable("x-powered-by");
   const usuarioService =
     options.usuarioService ?? createUsuarioService(options.jwtSecret);
   const produtorService =
@@ -59,11 +65,27 @@ export function createApp(options: CreateAppOptions): Express {
     rateLimits.catalog ?? CATALOG_RATE_LIMIT,
   );
 
+  const verificarBanco = options.verificarBanco ?? (() => verificarConexaoMongo());
+
+  registrarVerificadorUsuario(app, usuarioService);
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    }),
+  );
   app.use(cors());
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
-  app.get("/api/health", (_request, response) => {
-    response.json({ status: "ok" });
+  app.get("/api/health", async (_request, response) => {
+    const mongoOk = await verificarBanco().catch(() => false);
+
+    if (!mongoOk) {
+      response.status(503).json({ status: "erro", mongo: "desconectado" });
+      return;
+    }
+
+    response.json({ status: "ok", mongo: "conectado" });
   });
 
   app.use("/api/produtos/catalogo", catalogLimiter);

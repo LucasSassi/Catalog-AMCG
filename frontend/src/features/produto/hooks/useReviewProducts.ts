@@ -8,6 +8,7 @@ import {
   setProductDestaque,
   type ProductListFilter,
 } from '../api/products'
+import type { BatchRequest, BatchResult } from '../../../shared/lib/batch-result'
 import type { Product, ProductStatus } from '../types'
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -61,13 +62,13 @@ export function useReviewProducts(status: ProductListFilter) {
 
   /** Executa as requisições e atualiza a lista com o que voltou da API. */
   async function mutate(
-    requests: Array<() => Promise<Product>>,
+    requests: Array<BatchRequest<Product>>,
     fallback: string,
-  ): Promise<boolean> {
+  ): Promise<BatchResult> {
     setIsUpdating(true)
     setError('')
 
-    const results = await Promise.allSettled(requests.map((request) => request()))
+    const results = await Promise.allSettled(requests.map((request) => request.run()))
     const updated = results.flatMap((result) =>
       result.status === 'fulfilled' ? [result.value] : [],
     )
@@ -79,42 +80,48 @@ export function useReviewProducts(status: ProductListFilter) {
 
     if (failure && failure.status === 'rejected') {
       setError(errorMessage(failure.reason, fallback))
-      return false
     }
 
-    return true
+    return {
+      applied: requests.flatMap((request, index) =>
+        results[index].status === 'fulfilled' ? [request.id] : [],
+      ),
+      failed: requests.flatMap((request, index) =>
+        results[index].status === 'rejected' ? [request.id] : [],
+      ),
+    }
   }
 
   const revision = (id: string) => products.find(p => p.id === id)?.revisao ?? 0
 
   function approve(id: string, revisao = revision(id)) {
-    return mutate([() => approveProduct(id, revisao)], 'Não foi possível aprovar o produto.')
+    return mutate([{ id, run: () => approveProduct(id, revisao) }], 'Não foi possível aprovar o produto.')
   }
 
   function reject(id: string, reason: string, revisao = revision(id)) {
     return mutate(
-      [() => rejectProduct(id, reason, revisao)],
+      [{ id, run: () => rejectProduct(id, reason, revisao) }],
       'Não foi possível rejeitar o produto.',
     )
   }
 
   function toggleDestaque(id: string, destaque: boolean) {
     return mutate(
-      [() => setProductDestaque(id, destaque)],
+      [{ id, run: () => setProductDestaque(id, destaque) }],
       'Não foi possível atualizar o destaque.',
     )
   }
 
   function toggleAtivo(id: string, ativo: boolean) {
     return mutate(
-      [() => setProductAtivo(id, ativo)],
+      [{ id, run: () => setProductAtivo(id, ativo) }],
       'Não foi possível atualizar a visibilidade no catálogo.',
     )
   }
 
   function setAtivoMany(ids: string[], ativo: boolean) {
     return mutate(
-      ids.map((id) => () => setProductAtivo(id, ativo)),
+      ids.map((id) => ({ id, run: () => setProductAtivo(id, ativo) })),
       'Não foi possível atualizar a visibilidade de todos os produtos.',
     )
   }
@@ -128,17 +135,20 @@ export function useReviewProducts(status: ProductListFilter) {
     }>,
   ) {
     return mutate(
-      previous.map((item) => () => {
-        if (item.status === 'APROVADO') {
-          return approveProduct(item.id, decisionRevisions.current.get(item.id) ?? revision(item.id))
-        }
+      previous.map((item) => ({
+        id: item.id,
+        run: () => {
+          if (item.status === 'APROVADO') {
+            return approveProduct(item.id, decisionRevisions.current.get(item.id) ?? revision(item.id))
+          }
 
-        if (item.status === 'REJEITADO') {
-          return rejectProduct(item.id, item.motivoRejeicao ?? 'Rejeitado', decisionRevisions.current.get(item.id) ?? revision(item.id))
-        }
+          if (item.status === 'REJEITADO') {
+            return rejectProduct(item.id, item.motivoRejeicao ?? 'Rejeitado', decisionRevisions.current.get(item.id) ?? revision(item.id))
+          }
 
-        return reopenProduct(item.id, decisionRevisions.current.get(item.id) ?? revision(item.id))
-      }),
+          return reopenProduct(item.id, decisionRevisions.current.get(item.id) ?? revision(item.id))
+        },
+      })),
       'Não foi possível desfazer a decisão.',
     )
   }

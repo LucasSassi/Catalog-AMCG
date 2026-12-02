@@ -1,9 +1,11 @@
-import type { NextFunction, Request, Response } from "express";
+import type { Application, NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import {
   ForbiddenError,
+  NotFoundError,
   UnauthorizedError,
 } from "../../domain/common/errors/app-error";
+import type { IUsuarioService } from "../../domain/usuario/entity/interfaces/usuario.service.interface";
 import type { RoleUsuario } from "../../domain/usuario/entity/usuario.constants";
 
 export interface AuthenticatedRequest extends Request {
@@ -16,6 +18,35 @@ interface JwtPayload {
   sub: string;
   email: string;
   role?: RoleUsuario;
+  aud?: string | string[];
+}
+
+export type VerificadorUsuario = Pick<IUsuarioService, "getById">;
+
+const VERIFICADOR_USUARIO_KEY = "verificadorUsuario";
+
+export function registrarVerificadorUsuario(
+  app: Application,
+  verificador: VerificadorUsuario,
+): void {
+  app.locals[VERIFICADOR_USUARIO_KEY] = verificador;
+}
+
+function obterVerificadorUsuario(
+  request: Request,
+  verificador?: VerificadorUsuario,
+): VerificadorUsuario {
+  const resolvido =
+    verificador ??
+    (request.app?.locals[VERIFICADOR_USUARIO_KEY] as
+      | VerificadorUsuario
+      | undefined);
+
+  if (!resolvido) {
+    throw new Error("Verificador de usuário não configurado");
+  }
+
+  return resolvido;
 }
 
 function authenticateRequest(
@@ -36,7 +67,7 @@ function authenticateRequest(
 
   const payload = jwt.verify(token, jwtSecret) as JwtPayload;
 
-  if (!payload.sub) {
+  if (!payload.sub || payload.aud !== undefined) {
     throw new UnauthorizedError("Token inválido");
   }
 
@@ -65,30 +96,54 @@ export function createAuthMiddleware(jwtSecret: string) {
   };
 }
 
-export function createRequireAdmin(jwtSecret: string) {
-  return (
+export function createRequireAdmin(
+  jwtSecret: string,
+  verificador?: VerificadorUsuario,
+) {
+  return async (
     request: AuthenticatedRequest,
     _response: Response,
     next: NextFunction,
-  ): void => {
+  ): Promise<void> => {
     try {
       authenticateRequest(request, jwtSecret);
-
-      if (request.userRole !== "admin") {
-        throw new ForbiddenError("Acesso restrito a administradores");
-      }
-
-      next();
     } catch (error) {
-      if (
-        error instanceof UnauthorizedError ||
-        error instanceof ForbiddenError
-      ) {
-        next(error);
+      next(
+        error instanceof UnauthorizedError
+          ? error
+          : new UnauthorizedError("Token inválido"),
+      );
+      return;
+    }
+
+    if (request.userRole !== "admin") {
+      next(new ForbiddenError("Acesso restrito a administradores"));
+      return;
+    }
+
+    try {
+      const usuario = await obterVerificadorUsuario(
+        request,
+        verificador,
+      ).getById(request.userId!);
+
+      if (usuario.role !== "admin") {
+        next(new ForbiddenError("Acesso restrito a administradores"));
         return;
       }
 
-      next(new UnauthorizedError("Token inválido"));
+      request.userRole = usuario.role;
+      next();
+    } catch (error) {
+      if (
+        error instanceof NotFoundError ||
+        (error instanceof Error && error.name === "CastError")
+      ) {
+        next(new UnauthorizedError("Usuário não encontrado"));
+        return;
+      }
+
+      next(error);
     }
   };
 }

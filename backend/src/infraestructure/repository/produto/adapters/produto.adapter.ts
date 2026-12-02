@@ -1,5 +1,31 @@
-import type { Produto } from "../../../../domain/produto/entity/produto.entity";
+import type { Types } from "mongoose";
+import type {
+  Produto,
+  ProdutoCatalogoItem,
+} from "../../../../domain/produto/entity/produto.entity";
+import type { StatusProdutor } from "../../../../domain/produtor/entity/produtor.constants";
 import type { ProdutoModelDocument } from "../../../db/mongo/models/produto.model";
+import type { ProdutoDocument } from "../../../db/mongo/schema/produto.schema";
+
+export interface ProdutoCatalogoItemDocument
+  extends Pick<
+    ProdutoDocument,
+    "produtorId" | "nome" | "categoria" | "unidadeMedida" | "valorCentavos"
+  > {
+  _id: Types.ObjectId;
+  descricaoBreve: string;
+  fotosDivulgacao: ProdutoDocument["fotosDivulgacao"];
+  destaque: boolean;
+  premiado: boolean;
+  produtor: {
+    id: string;
+    nomeEmpresa: string;
+    cidade: string;
+    telefone: string;
+    ativo: boolean;
+    status: StatusProdutor;
+  };
+}
 
 function mapArquivo(arquivo: ProdutoModelDocument["fotosAvaliacao"][number]) {
   return {
@@ -68,5 +94,34 @@ export function toProdutoEntity(document: ProdutoModelDocument): Produto {
       : {}),
     createdAt: document.createdAt,
     updatedAt: document.updatedAt,
+  };
+}
+
+export function toProdutoCatalogoItem(
+  document: ProdutoCatalogoItemDocument,
+): ProdutoCatalogoItem {
+  const fotoDivulgacao = document.fotosDivulgacao[0];
+
+  return {
+    id: document._id.toString(),
+    produtorId: document.produtorId,
+    nome: document.nome,
+    descricaoBreve: document.descricaoBreve,
+    categoria: document.categoria,
+    unidadeMedida: document.unidadeMedida,
+    valorCentavos: document.valorCentavos,
+    ...(fotoDivulgacao !== undefined
+      ? { fotoDivulgacao: mapArquivo(fotoDivulgacao) }
+      : {}),
+    destaque: document.destaque,
+    premiado: document.premiado,
+    produtor: {
+      id: document.produtor.id,
+      nomeEmpresa: document.produtor.nomeEmpresa,
+      cidade: document.produtor.cidade,
+      telefone: document.produtor.telefone,
+      ativo: document.produtor.ativo,
+      status: document.produtor.status,
+    },
   };
 }

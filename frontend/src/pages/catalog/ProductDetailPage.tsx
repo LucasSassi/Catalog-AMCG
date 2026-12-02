@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AwardSeal } from '../../features/produto/components/AwardSeal'
 import { SealBadge } from '../../features/produto/components/SealBadge'
@@ -12,7 +12,7 @@ import { useCatalogProduct } from '../../features/produto/hooks/useCatalogProduc
 import { useProducerProducts } from '../../features/produto/hooks/useProducerProducts'
 import { useSimilarProducts } from '../../features/produto/hooks/useSimilarProducts'
 import { buildProductWhatsAppUrl } from '../../features/produto/lib/whatsapp'
-import logoPlaceholder from '../../shared/assets/logo-catalogo-campos-gerais.png'
+import logoPlaceholder from '../../shared/assets/logo-catalogo-campos-gerais.webp'
 import { Feedback } from '../../shared/components/Feedback'
 import { WhatsAppIcon } from '../../shared/components/WhatsAppIcon'
 import {
@@ -30,11 +30,12 @@ export function ProductDetailPage() {
   const { product, isLoading, error } = useCatalogProduct(id)
   const similares = useSimilarProducts(product?.id)
   const doProdutor = useProducerProducts(product?.produtor.id, product?.id)
-  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
-
-  useEffect(() => {
-    setSelectedPhotoIndex(0)
-  }, [product?.id])
+  const [photoSelection, setPhotoSelection] = useState({
+    productId: product?.id,
+    index: 0,
+  })
+  const selectedPhotoIndex =
+    photoSelection.productId === product?.id ? photoSelection.index : 0
 
   if (isLoading) {
     return (
@@ -145,7 +146,9 @@ export function ProductDetailPage() {
                     type="button"
                     aria-label={`Ver foto ${index + 1}`}
                     aria-pressed={index === selectedPhotoIndex}
-                    onClick={() => setSelectedPhotoIndex(index)}
+                    onClick={() =>
+                      setPhotoSelection({ productId: product.id, index })
+                    }
                     className={`h-16 w-16 shrink-0 overflow-hidden rounded-2xl border-[2.5px] bg-slate-100 transition hover:-translate-y-0.5 sm:h-21 sm:w-21 ${
                       index === selectedPhotoIndex
                         ? 'border-primary'
@@ -196,15 +199,17 @@ export function ProductDetailPage() {
                   {price}
                 </span>
               </div>
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-14 items-center justify-center gap-2.5 rounded-2xl bg-primary text-base font-bold text-white transition hover:bg-primary-darker"
-              >
-                <WhatsAppIcon size={20} />
-                Comprar pelo WhatsApp
-              </a>
+              {whatsappUrl ? (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-h-14 items-center justify-center gap-2.5 rounded-2xl bg-primary text-base font-bold text-white transition hover:bg-primary-darker"
+                >
+                  <WhatsAppIcon size={20} />
+                  Comprar pelo WhatsApp
+                </a>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-4 rounded-3xl bg-white p-4 shadow-sm sm:gap-5 sm:p-5">
@@ -303,15 +308,17 @@ export function ProductDetailPage() {
             {price}
           </span>
         </div>
-        <a
-          href={whatsappUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="flex min-h-13 flex-1 items-center justify-center gap-2 rounded-2xl bg-primary text-[15px] font-bold text-white transition hover:bg-primary-darker"
-        >
-          <WhatsAppIcon size={18} />
-          Comprar pelo WhatsApp
-        </a>
+        {whatsappUrl ? (
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="flex min-h-13 flex-1 items-center justify-center gap-2 rounded-2xl bg-primary text-[15px] font-bold text-white transition hover:bg-primary-darker"
+          >
+            <WhatsAppIcon size={18} />
+            Comprar pelo WhatsApp
+          </a>
+        ) : null}
       </div>
     </main>
   )

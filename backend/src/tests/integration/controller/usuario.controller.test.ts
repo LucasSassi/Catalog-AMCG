@@ -167,4 +167,87 @@ describe("Quando usar o UsuarioController (integration)", () => {
     expect(response.status).toBe(400);
     expect(response.body).toHaveProperty("error");
   });
+
+  it("Deve recusar campos acima do tamanho máximo no cadastro", async () => {
+    const nomeLongo = await request(app).post("/api/usuarios/cadastrar").send({
+      nome: "a".repeat(121),
+      email: "ana@amcg.org",
+      senha: "senha123",
+    });
+    const emailLongo = await request(app).post("/api/usuarios/cadastrar").send({
+      nome: "Ana",
+      email: `${"a".repeat(250)}@amcg.org`,
+      senha: "senha123",
+    });
+    const senhaLonga = await request(app).post("/api/usuarios/login").send({
+      email: "ana@amcg.org",
+      senha: "a".repeat(129),
+    });
+
+    expect(nomeLongo.status).toBe(400);
+    expect(emailLongo.status).toBe(400);
+    expect(senhaLonga.status).toBe(400);
+  });
+
+  it("Deve responder 400 com mensagem em português para JSON malformado", async () => {
+    const response = await request(app)
+      .post("/api/usuarios/login")
+      .set("Content-Type", "application/json")
+      .send('{"email": ');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: "JSON inválido" });
+  });
+
+  it("Deve recusar excluir o próprio usuário", async () => {
+    const admin = await cadastrarAdmin();
+
+    const response = await request(app)
+      .delete(`/api/usuarios/${admin.id}`)
+      .set("Authorization", authHeader(admin.id, admin.email, "admin"));
+
+    expect(response.status).toBe(400);
+    expect(await repository.findById(admin.id)).not.toBeNull();
+  });
+
+  describe("Quando o token de admin não corresponde mais ao banco", () => {
+    it("Deve responder 401 quando o usuário foi excluído", async () => {
+      const admin = await cadastrarAdmin();
+      const token = authHeader(admin.id, admin.email, "admin");
+      await repository.delete(admin.id);
+
+      const response = await request(app)
+        .get("/api/usuarios")
+        .set("Authorization", token);
+
+      expect(response.status).toBe(401);
+    });
+
+    it("Deve responder 403 quando o usuário foi rebaixado", async () => {
+      const admin = await cadastrarAdmin();
+      const token = authHeader(admin.id, admin.email, "admin");
+      await repository.update(admin.id, { role: "usuario" });
+
+      const response = await request(app)
+        .get("/api/usuarios")
+        .set("Authorization", token);
+
+      expect(response.status).toBe(403);
+    });
+  });
+
+  it("Deve recusar tokens com claim aud", async () => {
+    const admin = await cadastrarAdmin();
+    const token = jwt.sign(
+      { sub: admin.id, email: admin.email, role: "admin" },
+      JWT_SECRET,
+      { expiresIn: "1h", audience: "vinculo-pre-cadastro" },
+    );
+
+    const response = await request(app)
+      .get("/api/usuarios")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(401);
+  });
 });

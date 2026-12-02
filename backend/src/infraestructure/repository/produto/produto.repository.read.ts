@@ -8,9 +8,14 @@ import type {
   CatalogoSimilaresSorteioFiltros,
   ListarProdutosFiltros,
   Produto,
+  ProdutoCatalogoItem,
 } from "../../../domain/produto/entity/produto.entity";
 import { ProdutoModel } from "../../db/mongo/models/produto.model";
-import { toProdutoEntity } from "./adapters/produto.adapter";
+import {
+  toProdutoCatalogoItem,
+  toProdutoEntity,
+  type ProdutoCatalogoItemDocument,
+} from "./adapters/produto.adapter";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -41,6 +46,8 @@ function buildProducerLookupPipeline(): PipelineStage.Lookup["$lookup"] {
           "endereco.cidade": 1,
           "contato.telefone": 1,
           registros: 1,
+          ativo: 1,
+          status: 1,
         },
       },
     ],
@@ -86,6 +93,42 @@ function buildCatalogMatch(
   }
 
   return match;
+}
+
+const catalogItemProjection: PipelineStage.Project = {
+  $project: {
+    produtorId: 1,
+    nome: 1,
+    descricaoBreve: {
+      $cond: [
+        { $gt: [{ $strLenCP: { $ifNull: ["$descricaoBreve", ""] } }, 0] },
+        "$descricaoBreve",
+        "$descricao",
+      ],
+    },
+    categoria: 1,
+    unidadeMedida: 1,
+    valorCentavos: 1,
+    fotosDivulgacao: { $slice: ["$fotosDivulgacao", 1] },
+    destaque: { $ifNull: ["$destaque", false] },
+    premiado: {
+      $gt: [{ $size: { $ifNull: ["$premiacoes", []] } }, 0],
+    },
+    produtor: {
+      id: { $toString: "$produtorDoc._id" },
+      nomeEmpresa: "$produtorDoc.nomeEmpresa",
+      cidade: "$produtorDoc.endereco.cidade",
+      telefone: "$produtorDoc.contato.telefone",
+      ativo: "$produtorDoc.ativo",
+      status: "$produtorDoc.status",
+    },
+  },
+};
+
+function toCatalogItems(documents: unknown[]): ProdutoCatalogoItem[] {
+  return documents.map((document) =>
+    toProdutoCatalogoItem(document as ProdutoCatalogoItemDocument),
+  );
 }
 
 function buildCatalogFilterStages(
@@ -181,16 +224,14 @@ export class ProdutoRepositoryRead implements IProdutoRepositoryRead {
     }
 
     pipeline.push({ $limit: filtros.pageSize + 1 });
-    pipeline.push({ $project: { produtorDoc: 0 } });
+    pipeline.push(catalogItemProjection);
 
     const documents = await ProdutoModel.aggregate(pipeline).exec();
     const hasExtra = documents.length > filtros.pageSize;
     const pageDocuments = hasExtra
       ? documents.slice(0, filtros.pageSize)
       : documents;
-    const items = pageDocuments.map((document) =>
-      toProdutoEntity(document as Parameters<typeof toProdutoEntity>[0]),
-    );
+    const items = toCatalogItems(pageDocuments);
     const lastItem = items[items.length - 1];
 
     return {
@@ -202,7 +243,7 @@ export class ProdutoRepositoryRead implements IProdutoRepositoryRead {
   async sampleApproved(
     excludeIds: string[],
     size: number,
-  ): Promise<Produto[]> {
+  ): Promise<ProdutoCatalogoItem[]> {
     if (size <= 0) {
       return [];
     }
@@ -213,18 +254,16 @@ export class ProdutoRepositoryRead implements IProdutoRepositoryRead {
         excludeIds,
       }),
       { $sample: { size } },
-      { $project: { produtorDoc: 0 } },
+      catalogItemProjection,
     ];
 
     const documents = await ProdutoModel.aggregate(pipeline).exec();
-    return documents.map((document) =>
-      toProdutoEntity(document as Parameters<typeof toProdutoEntity>[0]),
-    );
+    return toCatalogItems(documents);
   }
 
   async sampleSimilares(
     filtros: CatalogoSimilaresSorteioFiltros,
-  ): Promise<Produto[]> {
+  ): Promise<ProdutoCatalogoItem[]> {
     if (filtros.size <= 0) {
       return [];
     }
@@ -235,6 +274,7 @@ export class ProdutoRepositoryRead implements IProdutoRepositoryRead {
         categoria: filtros.categoria,
       }),
       { $match: { produtorId: { $ne: filtros.excludeProdutorId } } },
+      catalogItemProjection,
       // Embaralha antes de agrupar para que o produto escolhido de cada
       // produtor também seja aleatório, e depois sorteia entre os produtores.
       { $set: { _sorteio: { $rand: {} } } },
@@ -242,13 +282,11 @@ export class ProdutoRepositoryRead implements IProdutoRepositoryRead {
       { $group: { _id: "$produtorId", produto: { $first: "$$ROOT" } } },
       { $sample: { size: filtros.size } },
       { $replaceRoot: { newRoot: "$produto" } },
-      { $project: { produtorDoc: 0, _sorteio: 0 } },
+      { $project: { _sorteio: 0 } },
     ];
 
     const documents = await ProdutoModel.aggregate(pipeline).exec();
-    return documents.map((document) =>
-      toProdutoEntity(document as Parameters<typeof toProdutoEntity>[0]),
-    );
+    return toCatalogItems(documents);
   }
 
   async findByRegistroNumeroDeOutroProdutor(

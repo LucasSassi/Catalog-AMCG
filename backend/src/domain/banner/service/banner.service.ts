@@ -4,6 +4,11 @@ import {
   ValidationError,
 } from "../../common/errors/app-error";
 import {
+  conteudoConfereComTipo,
+  decodeDataUrl,
+  type DataUrlDecodificada,
+} from "../../common/data-url";
+import {
   BANNER_CONTENT_TYPES,
   MAX_BANNER_IMAGEM_BYTES,
   MAX_BANNERS_ATIVOS,
@@ -15,13 +20,13 @@ import type {
   BannerArquivo,
   BannerCatalogo,
   BannerImagem,
+  BannerResumo,
   CadastrarBannerInput,
 } from "../entity/banner.entity";
 import type { IBannerService } from "../entity/interfaces/banner.service.interface";
 import type { IBannerRepositoryRead } from "../repository/banner.repository.read";
 import type { IBannerRepositoryWrite } from "../repository/banner.repository.write";
 
-const DATA_URL_PATTERN = /^data:([\w/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/;
 const LINK_PATTERN = /^(\/(?!\/)|https?:\/\/)/i;
 
 export interface BannerServiceDeps {
@@ -29,17 +34,25 @@ export interface BannerServiceDeps {
   writeRepository: IBannerRepositoryWrite;
 }
 
-function decodeDataUrl(url: string): { contentType: string; buffer: Buffer } {
-  const match = DATA_URL_PATTERN.exec(url.trim());
+function estaVigente(
+  banner: Pick<BannerResumo, "ativo" | "inicioEm" | "fimEm">,
+  agora: Date,
+): boolean {
+  return (
+    banner.ativo &&
+    (!banner.inicioEm || banner.inicioEm.getTime() <= agora.getTime()) &&
+    (!banner.fimEm || banner.fimEm.getTime() >= agora.getTime())
+  );
+}
 
-  if (!match) {
+function decodeImagemBanner(url: string): DataUrlDecodificada {
+  const decodificada = decodeDataUrl(url);
+
+  if (!decodificada) {
     throw new ValidationError("A imagem do banner deve ser enviada como arquivo");
   }
 
-  return {
-    contentType: match[1].toLowerCase(),
-    buffer: Buffer.from(match[2], "base64"),
-  };
+  return decodificada;
 }
 
 export class BannerService implements IBannerService {
@@ -61,17 +74,22 @@ export class BannerService implements IBannerService {
     this.validarLink(input.link);
     this.validarPeriodo(input.inicioEm, input.fimEm);
 
-    const banners = await this.readRepository.list();
     const ativo = input.ativo ?? true;
+    const agora = new Date();
+    const vigente = estaVigente(
+      { ativo, inicioEm: input.inicioEm, fimEm: input.fimEm },
+      agora,
+    );
 
-    if (ativo) {
-      this.validarLimiteAtivos(banners);
+    if (vigente) {
+      await this.validarLimiteAtivos(agora);
     }
 
+    const banners = await this.readRepository.listResumo();
     const ordem =
       banners.reduce((max, banner) => Math.max(max, banner.ordem), -1) + 1;
 
-    return this.writeRepository.create({
+    const criado = await this.writeRepository.create({
       titulo: input.titulo.trim(),
       textoAlternativo: input.textoAlternativo.trim(),
       imagem: input.imagem,
@@ -82,6 +100,14 @@ export class BannerService implements IBannerService {
       inicioEm: input.inicioEm,
       fimEm: input.fimEm,
     });
+
+    if (vigente) {
+      await this.desfazerSeExcedeuLimite(agora, async () => {
+        await this.writeRepository.delete(criado.id);
+      });
+    }
+
+    return criado;
   }
 
   list(): Promise<Banner[]> {
@@ -119,8 +145,13 @@ export class BannerService implements IBannerService {
       input.fimEm === undefined ? atual.fimEm : (input.fimEm ?? undefined);
     this.validarPeriodo(inicioEm, fimEm);
 
-    if (input.ativo === true && !atual.ativo) {
-      this.validarLimiteAtivos(await this.readRepository.list());
+    const agora = new Date();
+    const passaASerVigente =
+      estaVigente({ ativo: input.ativo ?? atual.ativo, inicioEm, fimEm }, agora) &&
+      !estaVigente(atual, agora);
+
+    if (passaASerVigente) {
+      await this.validarLimiteAtivos(agora);
     }
 
     const atualizado = await this.writeRepository.update(id, {
@@ -135,20 +166,44 @@ export class BannerService implements IBannerService {
       throw new NotFoundError("Banner não encontrado");
     }
 
+    if (passaASerVigente) {
+      await this.desfazerSeExcedeuLimite(agora, async () => {
+        await this.writeRepository.update(id, {
+          titulo: atual.titulo,
+          textoAlternativo: atual.textoAlternativo,
+          imagem: atual.imagem,
+          imagemMobile: atual.imagemMobile ?? null,
+          link: atual.link ?? null,
+          ativo: atual.ativo,
+          inicioEm: atual.inicioEm ?? null,
+          fimEm: atual.fimEm ?? null,
+        });
+      });
+    }
+
     return atualizado;
   }
 
   async setAtivo(id: string, ativo: boolean): Promise<Banner> {
     const atual = await this.getById(id);
+    const agora = new Date();
+    const passaASerVigente =
+      estaVigente({ ...atual, ativo }, agora) && !estaVigente(atual, agora);
 
-    if (ativo && !atual.ativo) {
-      this.validarLimiteAtivos(await this.readRepository.list());
+    if (passaASerVigente) {
+      await this.validarLimiteAtivos(agora);
     }
 
     const atualizado = await this.writeRepository.update(id, { ativo });
 
     if (!atualizado) {
       throw new NotFoundError("Banner não encontrado");
+    }
+
+    if (passaASerVigente) {
+      await this.desfazerSeExcedeuLimite(agora, async () => {
+        await this.writeRepository.update(id, { ativo: atual.ativo });
+      });
     }
 
     return atualizado;
@@ -182,15 +237,10 @@ export class BannerService implements IBannerService {
   }
 
   async listCatalogo(agora: Date = new Date()): Promise<BannerCatalogo[]> {
-    const banners = await this.readRepository.list();
+    const banners = await this.readRepository.listResumo();
 
     return banners
-      .filter(
-        (banner) =>
-          banner.ativo &&
-          (!banner.inicioEm || banner.inicioEm.getTime() <= agora.getTime()) &&
-          (!banner.fimEm || banner.fimEm.getTime() >= agora.getTime()),
-      )
+      .filter((banner) => estaVigente(banner, agora))
       .map((banner) => {
         const versao = banner.updatedAt.getTime();
 
@@ -200,7 +250,7 @@ export class BannerService implements IBannerService {
           textoAlternativo: banner.textoAlternativo,
           ...(banner.link ? { link: banner.link } : {}),
           imagemUrl: `/api/banners/${banner.id}/imagem?v=${versao}`,
-          ...(banner.imagemMobile
+          ...(banner.temImagemMobile
             ? {
                 imagemMobileUrl: `/api/banners/${banner.id}/imagem?variante=mobile&v=${versao}`,
               }
@@ -209,20 +259,29 @@ export class BannerService implements IBannerService {
       });
   }
 
-  async getImagem(id: string, variante: BannerVariante): Promise<BannerArquivo> {
+  async getImagem(
+    id: string,
+    variante: BannerVariante,
+    agora: Date = new Date(),
+  ): Promise<BannerArquivo> {
     const banner = await this.getById(id);
+
+    if (!estaVigente(banner, agora)) {
+      throw new NotFoundError("Banner não encontrado");
+    }
+
     const imagem = variante === "mobile" ? banner.imagemMobile : banner.imagem;
 
     if (!imagem) {
       throw new NotFoundError("Imagem não encontrada");
     }
 
-    const { buffer, contentType } = decodeDataUrl(imagem.url);
+    const { buffer, contentType } = decodeImagemBanner(imagem.url);
     return { buffer, contentType, variante };
   }
 
   private validarImagem(imagem: BannerImagem, rotulo: string): void {
-    const { contentType, buffer } = decodeDataUrl(imagem.url);
+    const { contentType, buffer } = decodeImagemBanner(imagem.url);
     const permitidos: readonly string[] = BANNER_CONTENT_TYPES;
 
     if (!permitidos.includes(contentType)) {
@@ -237,6 +296,12 @@ export class BannerService implements IBannerService {
 
     if (buffer.byteLength > MAX_BANNER_IMAGEM_BYTES) {
       throw new ValidationError(`A ${rotulo} deve ter no máximo 1,5 MB`);
+    }
+
+    if (!conteudoConfereComTipo(buffer, contentType)) {
+      throw new ValidationError(
+        `O conteúdo da ${rotulo} não corresponde ao tipo informado`,
+      );
     }
   }
 
@@ -254,13 +319,30 @@ export class BannerService implements IBannerService {
     }
   }
 
-  private validarLimiteAtivos(banners: Banner[]): void {
-    const ativos = banners.filter((banner) => banner.ativo).length;
+  private async contarVigentes(agora: Date): Promise<number> {
+    const banners = await this.readRepository.listResumo();
+    return banners.filter((banner) => estaVigente(banner, agora)).length;
+  }
 
-    if (ativos >= MAX_BANNERS_ATIVOS) {
-      throw new ConflictError(
-        `Limite de ${MAX_BANNERS_ATIVOS} banners ativos atingido. Desative outro banner primeiro`,
-      );
+  private erroLimiteAtivos(): ConflictError {
+    return new ConflictError(
+      `Limite de ${MAX_BANNERS_ATIVOS} banners ativos atingido. Desative outro banner primeiro`,
+    );
+  }
+
+  private async validarLimiteAtivos(agora: Date): Promise<void> {
+    if ((await this.contarVigentes(agora)) >= MAX_BANNERS_ATIVOS) {
+      throw this.erroLimiteAtivos();
+    }
+  }
+
+  private async desfazerSeExcedeuLimite(
+    agora: Date,
+    desfazer: () => Promise<void>,
+  ): Promise<void> {
+    if ((await this.contarVigentes(agora)) > MAX_BANNERS_ATIVOS) {
+      await desfazer();
+      throw this.erroLimiteAtivos();
     }
   }
 }

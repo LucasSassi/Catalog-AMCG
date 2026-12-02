@@ -221,7 +221,9 @@ export function ProductsReviewPage() {
   }
 
   async function setCheckedAtivo(ativo: boolean) {
-    const ok = await actions.setProductsAtivo(checkedVisible, ativo)
+    const ok = await actions.setProductsAtivo(checkedVisible, ativo, (failedIds) =>
+      setCheckedIds(new Set(failedIds)),
+    )
 
     if (ok) {
       setCheckedIds(new Set())

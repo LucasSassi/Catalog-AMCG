@@ -16,8 +16,8 @@ const JWT_SECRET = "test-secret";
 
 function createTestApp(overrides: Partial<CreateAppOptions> = {}) {
   const usuarioRepository = new InMemoryUsuarioRepository();
-  const produtoRepository = new InMemoryProdutoRepository();
   const produtorRepository = new InMemoryProdutorRepository();
+  const produtoRepository = new InMemoryProdutoRepository(produtorRepository);
 
   return createApp({
     jwtSecret: JWT_SECRET,
@@ -29,6 +29,7 @@ function createTestApp(overrides: Partial<CreateAppOptions> = {}) {
     produtorService: new ProdutorService({
       readRepository: produtorRepository,
       writeRepository: produtorRepository,
+      produtoWriteRepository: produtoRepository,
     }),
     produtoService: new ProdutoService({
       readRepository: produtoRepository,

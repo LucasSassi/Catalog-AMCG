@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import {
+  CODIGO_VERIFICACAO_MAX_ENVIOS,
   CODIGO_VERIFICACAO_MAX_TENTATIVAS,
   mascararEmail,
   PreCadastroService,
@@ -54,6 +55,37 @@ function searchResult(items: unknown[]) {
     .mockReturnValue({ limit: jest.fn().mockResolvedValue(items) } as never);
 }
 
+interface FiltroDocumento {
+  "documento.tipo": string;
+  "documento.numero": string | { $regex: string; $options: string };
+}
+
+function searchStored(items: (typeof producer)[]) {
+  return jest.spyOn(ProdutorModel, "find").mockImplementation(((
+    filtro: FiltroDocumento,
+  ) => {
+    const condicao = filtro["documento.numero"];
+    const encontrados = items.filter(
+      (item) =>
+        item.documento.tipo === filtro["documento.tipo"] &&
+        (typeof condicao === "string"
+          ? item.documento.numero === condicao
+          : new RegExp(condicao.$regex, condicao.$options).test(
+              item.documento.numero,
+            )),
+    );
+    return {
+      limit: jest.fn((limite: number) =>
+        Promise.resolve(encontrados.slice(0, limite)),
+      ),
+    };
+  }) as never);
+}
+
+function cadPro(numero: string, id = producerId): typeof producer {
+  return { ...producer, _id: id, documento: { tipo: "CAD_PRO", numero } };
+}
+
 /** Consulta, recebe o código "por e-mail" e verifica: devolve os dados liberados. */
 async function consultarEVerificar(item: typeof producer = producer) {
   searchResult([item]);
@@ -68,44 +100,66 @@ async function consultarEVerificar(item: typeof producer = producer) {
 
 describe("Quando consultar um pré-cadastro pelo documento", () => {
   it.each([
-    [{ tipo: "CPF", numero: "123.456.789-01" }, ["12345678901"]],
-    [{ tipo: "CNPJ", numero: "12.345.678/0001-99" }, ["12345678000199"]],
-    [{ tipo: "CAD_PRO", numero: "CAD/123-45" }, ["CAD/123-45", "CAD-CAD/123-45"]],
+    [{ tipo: "CPF", numero: "123.456.789-01" }, "12345678901"],
+    [{ tipo: "CNPJ", numero: "12.345.678/0001-99" }, "12345678000199"],
   ])(
     "Deve buscar pelo mesmo tipo e número normalizado: %j",
-    async (documento, numeros) => {
+    async (documento, numero) => {
       const find = searchResult([]);
       const result = await service.consultar(userId, documento);
       expect(result).toEqual({ encontrado: false });
       expect(find).toHaveBeenCalledWith({
         "documento.tipo": documento.tipo,
-        "documento.numero": { $in: numeros },
+        "documento.numero": numero,
       });
     },
   );
 
-  it("Deve comparar CAD/PRO digitado sem prefixo com registros legados prefixados", async () => {
-    const find = searchResult([]);
-    await service.consultar(userId, { tipo: "CAD_PRO", numero: "12345" });
-    expect(find).toHaveBeenCalledWith({
-      "documento.tipo": "CAD_PRO",
-      "documento.numero": { $in: ["12345", "CAD-12345"] },
-    });
-  });
+  it.each(["95217153-48", "9521715348", "CAD-95217153-48", "cad pro 9521.7153.48"])(
+    "Deve encontrar o CAD/PRO gravado normalizado quando digitado como %j",
+    async (numero) => {
+      searchStored([cadPro("9521715348")]);
+      const result = await service.consultar(userId, { tipo: "CAD_PRO", numero });
+      expect(result).toMatchObject({ encontrado: true });
+    },
+  );
 
-  it("Deve aceitar o número CAD/PRO colado com prefixo sem duplicá-lo", async () => {
-    searchResult([]);
-    const result = await service.consultar(userId, {
-      tipo: "CAD_PRO",
-      numero: "CAD-12345",
-    });
-    expect(result).toEqual({ encontrado: false });
+  it.each(["CAD-123", "12.3", "cad 123"])(
+    "Deve encontrar o CAD/PRO legado %j quando digitado normalizado",
+    async (gravado) => {
+      searchStored([cadPro(gravado)]);
+      const result = await service.consultar(userId, {
+        tipo: "CAD_PRO",
+        numero: "123",
+      });
+      expect(result).toMatchObject({ encontrado: true });
+    },
+  );
+
+  it.each(["1234", "0123"])(
+    "Deve ignorar CAD/PRO gravado com outro número: %j",
+    async (gravado) => {
+      searchStored([cadPro(gravado)]);
+      const result = await service.consultar(userId, {
+        tipo: "CAD_PRO",
+        numero: "123",
+      });
+      expect(result).toEqual({ encontrado: false });
+    },
+  );
+
+  it("Deve orientar atendimento manual se o CAD/PRO corresponde a registros em formatos diferentes", async () => {
+    searchStored([cadPro("CAD-123"), cadPro("12.3", "507f1f77bcf86cd799439013")]);
+    await expect(
+      service.consultar(userId, { tipo: "CAD_PRO", numero: "123" }),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 
   it.each([
     { tipo: "CPF", numero: "123" },
     { tipo: "RG", numero: "12345678901" },
     { tipo: "CAD_PRO", numero: " " },
+    { tipo: "CAD_PRO", numero: "CAD-" },
   ])("Deve validar o documento: %j", async (documento) => {
     await expect(service.consultar(userId, documento)).rejects.toMatchObject({
       statusCode: 400,
@@ -183,6 +237,124 @@ describe("Quando consultar um pré-cadastro pelo documento", () => {
     expect(codigos.items.size).toBe(0);
   });
 
+  it("Deve limitar os códigos enviados para o mesmo pré-cadastro em uma hora", async () => {
+    searchResult([producer]);
+    const inicio = agora.getTime();
+    for (let i = 0; i < CODIGO_VERIFICACAO_MAX_ENVIOS; i += 1) {
+      agora = new Date(inicio + i * 61_000);
+      await service.consultar(userId, producer.documento);
+    }
+    agora = new Date(inicio + CODIGO_VERIFICACAO_MAX_ENVIOS * 61_000);
+
+    await expect(
+      service.consultar(userId, producer.documento),
+    ).rejects.toMatchObject({ statusCode: 429 });
+    expect(emailSender.enviados).toHaveLength(CODIGO_VERIFICACAO_MAX_ENVIOS);
+
+    agora = new Date(inicio + 60 * 60 * 1000 + 1_000);
+    await service.consultar(userId, producer.documento);
+    expect(emailSender.enviados).toHaveLength(
+      CODIGO_VERIFICACAO_MAX_ENVIOS + 1,
+    );
+  });
+
+  it.each([2, 15])(
+    "Deve enviar exatamente um e-mail e devolver o mesmo código válido com %i consultas simultâneas",
+    async (quantidade) => {
+      searchResult([producer]);
+      jest.spyOn(ProdutorModel, "findById").mockResolvedValue(producer as never);
+
+      const resultados = await Promise.all(
+        Array.from({ length: quantidade }, () =>
+          service.consultar(userId, producer.documento),
+        ),
+      );
+
+      expect(emailSender.enviados).toHaveLength(1);
+      const ids = new Set(
+        resultados.map((r) => (r.encontrado ? r.verificacaoId : "")),
+      );
+      expect(ids.size).toBe(1);
+      const [verificacaoId = ""] = [...ids];
+      expect(codigos.items.has(verificacaoId)).toBe(true);
+      expect(codigos.items.size).toBe(1);
+      await expect(
+        service.verificar(userId, { verificacaoId, codigo: CODIGO }),
+      ).resolves.toMatchObject({ confirmacaoToken: expect.any(String) });
+    },
+  );
+
+  it("Deve recusar a sexta consulta da hora mesmo com consultas sequenciais fora do intervalo de reenvio", async () => {
+    searchResult([producer]);
+    const inicio = agora.getTime();
+    for (let i = 0; i < CODIGO_VERIFICACAO_MAX_ENVIOS; i += 1) {
+      agora = new Date(inicio + i * 61_000);
+      await expect(
+        service.consultar(userId, producer.documento),
+      ).resolves.toMatchObject({ encontrado: true, reenvioEmSegundos: 60 });
+    }
+    expect(emailSender.enviados).toHaveLength(CODIGO_VERIFICACAO_MAX_ENVIOS);
+
+    agora = new Date(inicio + CODIGO_VERIFICACAO_MAX_ENVIOS * 61_000);
+    await expect(
+      service.consultar(userId, producer.documento),
+    ).rejects.toMatchObject({ statusCode: 429 });
+    expect(emailSender.enviados).toHaveLength(CODIGO_VERIFICACAO_MAX_ENVIOS);
+  });
+
+  it("Deve respeitar o limite de envios com consultas simultâneas fora do intervalo de reenvio", async () => {
+    searchResult([producer]);
+    const inicio = agora.getTime();
+    for (let i = 0; i < CODIGO_VERIFICACAO_MAX_ENVIOS - 1; i += 1) {
+      agora = new Date(inicio + i * 61_000);
+      await service.consultar(userId, producer.documento);
+    }
+    expect(emailSender.enviados).toHaveLength(
+      CODIGO_VERIFICACAO_MAX_ENVIOS - 1,
+    );
+
+    agora = new Date(inicio + CODIGO_VERIFICACAO_MAX_ENVIOS * 61_000);
+    const simultaneas = await Promise.allSettled(
+      Array.from({ length: CODIGO_VERIFICACAO_MAX_ENVIOS * 2 }, () =>
+        service.consultar(userId, producer.documento),
+      ),
+    );
+    expect(simultaneas.every((r) => r.status === "fulfilled")).toBe(true);
+    expect(emailSender.enviados).toHaveLength(CODIGO_VERIFICACAO_MAX_ENVIOS);
+
+    agora = new Date(inicio + (CODIGO_VERIFICACAO_MAX_ENVIOS + 1) * 61_000);
+    const depoisDoLimite = await Promise.allSettled(
+      Array.from({ length: CODIGO_VERIFICACAO_MAX_ENVIOS * 2 }, () =>
+        service.consultar(userId, producer.documento),
+      ),
+    );
+    expect(
+      depoisDoLimite.every(
+        (r) =>
+          r.status === "rejected" &&
+          (r.reason as { statusCode?: number }).statusCode === 429,
+      ),
+    ).toBe(true);
+    expect(emailSender.enviados).toHaveLength(CODIGO_VERIFICACAO_MAX_ENVIOS);
+  });
+
+  it("Deve enviar outro código na hora quando o anterior esgotou as tentativas", async () => {
+    searchResult([producer]);
+    const primeira = await service.consultar(userId, producer.documento);
+    const verificacaoId = primeira.encontrado ? primeira.verificacaoId : "";
+    for (let i = 0; i < CODIGO_VERIFICACAO_MAX_TENTATIVAS; i += 1) {
+      await service
+        .verificar(userId, { verificacaoId, codigo: "000000" })
+        .catch(() => undefined);
+    }
+
+    const segunda = await service.consultar(userId, producer.documento);
+    expect(emailSender.enviados).toHaveLength(2);
+    expect(segunda.encontrado && segunda.verificacaoId).not.toBe(
+      verificacaoId,
+    );
+  });
+
   it("Deve recusar consulta de conta que já tem vínculo", async () => {
     jest
       .spyOn(UsuarioModel, "findById")
@@ -219,6 +391,41 @@ describe("Quando verificar o código enviado por e-mail", () => {
     });
   });
 
+  it("Deve aceitar o código só uma vez com verificações simultâneas", async () => {
+    searchResult([producer]);
+    jest.spyOn(ProdutorModel, "findById").mockResolvedValue(producer as never);
+    const consulta = await service.consultar(userId, producer.documento);
+    const input = {
+      verificacaoId: consulta.encontrado ? consulta.verificacaoId : "",
+      codigo: CODIGO,
+    };
+
+    const resultados = await Promise.allSettled([
+      service.verificar(userId, input),
+      service.verificar(userId, input),
+      service.verificar(userId, input),
+    ]);
+
+    expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("Deve continuar contando o código usado no limite de envios", async () => {
+    searchResult([producer]);
+    jest.spyOn(ProdutorModel, "findById").mockResolvedValue(producer as never);
+    for (let i = 0; i < CODIGO_VERIFICACAO_MAX_ENVIOS; i += 1) {
+      const consulta = await service.consultar(userId, producer.documento);
+      await service.verificar(userId, {
+        verificacaoId: consulta.encontrado ? consulta.verificacaoId : "",
+        codigo: CODIGO,
+      });
+    }
+
+    expect(emailSender.enviados).toHaveLength(CODIGO_VERIFICACAO_MAX_ENVIOS);
+    await expect(
+      service.consultar(userId, producer.documento),
+    ).rejects.toMatchObject({ statusCode: 429 });
+  });
+
   it("Deve informar as tentativas restantes e bloquear depois do limite", async () => {
     searchResult([producer]);
     const consulta = await service.consultar(userId, producer.documento);
@@ -239,6 +446,42 @@ describe("Quando verificar o código enviado por e-mail", () => {
     await expect(
       service.verificar(userId, { verificacaoId, codigo: CODIGO }),
     ).rejects.toThrow("novo código");
+  });
+
+  it("Deve registrar no máximo o limite de tentativas com envios simultâneos", async () => {
+    searchResult([producer]);
+    const consulta = await service.consultar(userId, producer.documento);
+    const verificacaoId = consulta.encontrado ? consulta.verificacaoId : "";
+
+    const resultados = await Promise.allSettled(
+      Array.from({ length: CODIGO_VERIFICACAO_MAX_TENTATIVAS * 2 }, () =>
+        service.verificar(userId, { verificacaoId, codigo: "000000" }),
+      ),
+    );
+
+    expect(resultados.every((r) => r.status === "rejected")).toBe(true);
+    expect(codigos.items.get(verificacaoId)?.tentativas).toBe(
+      CODIGO_VERIFICACAO_MAX_TENTATIVAS,
+    );
+    await expect(
+      service.verificar(userId, { verificacaoId, codigo: CODIGO }),
+    ).rejects.toThrow("novo código");
+  });
+
+  it("Deve recusar verificação de conta que já tem vínculo", async () => {
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ id: userId, produtorId: producerId } as never);
+    await expect(
+      service.verificar(userId, { verificacaoId: "desafio-1", codigo: CODIGO }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("Deve emitir a confirmação para a conta que verificou o código", async () => {
+    const liberado = await consultarEVerificar();
+    expect(jwt.decode(liberado.confirmacaoToken)).toMatchObject({
+      sub: userId,
+    });
   });
 
   it("Deve recusar código expirado", async () => {
@@ -303,6 +546,24 @@ describe("Quando confirmar o vínculo com o pré-cadastro", () => {
     await expect(
       service.confirmar(userId, jwt.sign({ sub: userId }, secret)),
     ).rejects.toMatchObject({ statusCode: 400 });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("Deve recusar confirmação sem conta vinculada ao token", async () => {
+    const token = jwt.sign(
+      {
+        produtorId: producerId,
+        atualizadoEm: producer.updatedAt.toISOString(),
+        documento: producer.documento,
+      },
+      secret,
+      { audience: "vinculo-pre-cadastro", expiresIn: "10m" },
+    );
+    jest.spyOn(ProdutorModel, "findById").mockResolvedValue(producer as never);
+    const write = jest.spyOn(UsuarioModel, "findOneAndUpdate");
+    await expect(service.confirmar(userId, token)).rejects.toMatchObject({
+      statusCode: 400,
+    });
     expect(write).not.toHaveBeenCalled();
   });
 

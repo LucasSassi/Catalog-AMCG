@@ -4,6 +4,7 @@ import type {
   CreateProducerInput,
   Producer,
   ProducerCatalog,
+  ProducerCatalogFilters,
   ProducerStatus,
   ProfileResponse,
   UpdateOwnProducerInput,
@@ -42,8 +43,23 @@ export function updateProducer(
   })
 }
 
-export function listCatalogProducers(): Promise<ProducerCatalog> {
-  return apiRequest<ProducerCatalog>('/api/produtores/catalogo')
+export function listCatalogProducers(
+  filters: ProducerCatalogFilters = {},
+): Promise<ProducerCatalog> {
+  const searchParams = new URLSearchParams()
+
+  if (filters.pageSize !== undefined) {
+    searchParams.set('pageSize', String(filters.pageSize))
+  }
+
+  if (filters.lastItemId) {
+    searchParams.set('lastItemId', filters.lastItemId)
+  }
+
+  const query = searchParams.toString()
+  return apiRequest<ProducerCatalog>(
+    `/api/produtores/catalogo${query ? `?${query}` : ''}`,
+  )
 }
 
 export function listFeaturedProducers(): Promise<{

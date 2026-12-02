@@ -19,6 +19,8 @@ import type { IUsuarioService } from "../entity/interfaces/usuario.service.inter
 import type {
   AtualizarUsuarioInput,
   CadastrarUsuarioInput,
+  GarantirAdminInput,
+  GarantirAdminResult,
   LoginUsuarioInput,
   LoginUsuarioResult,
   Usuario,
@@ -45,6 +47,51 @@ export class UsuarioService implements IUsuarioService {
   }
 
   async cadastrar(input: CadastrarUsuarioInput): Promise<UsuarioPublico> {
+    const usuario = await this.criar(input, ROLE_PADRAO);
+    return this.toPublico(usuario);
+  }
+
+  async garantirAdmin(input: GarantirAdminInput): Promise<GarantirAdminResult> {
+    this.assertEmailValido(input.email);
+
+    const existente = await this.readRepository.findByEmail(
+      this.normalizeEmail(input.email),
+    );
+
+    if (existente) {
+      if (existente.role === "admin") {
+        return { usuario: this.toPublico(existente), acao: "inalterado" };
+      }
+
+      const promovido = await this.writeRepository.update(existente.id, {
+        role: "admin",
+      });
+
+      if (!promovido) {
+        throw new NotFoundError("Usuário não encontrado");
+      }
+
+      return { usuario: this.toPublico(promovido), acao: "promovido" };
+    }
+
+    if (input.nome === undefined || input.senha === undefined) {
+      throw new ValidationError(
+        "Nome e senha são obrigatórios para criar um novo administrador",
+      );
+    }
+
+    const criado = await this.criar(
+      { nome: input.nome, email: input.email, senha: input.senha },
+      "admin",
+    );
+
+    return { usuario: this.toPublico(criado), acao: "criado" };
+  }
+
+  private async criar(
+    input: CadastrarUsuarioInput,
+    role: RoleUsuario,
+  ): Promise<Usuario> {
     this.assertSenhaValida(input.senha);
     this.assertNomeValido(input.nome);
     this.assertEmailValido(input.email);
@@ -57,14 +104,12 @@ export class UsuarioService implements IUsuarioService {
     }
 
     const senhaHash = await bcrypt.hash(input.senha, BCRYPT_SALT_ROUNDS);
-    const usuario = await this.writeRepository.create({
+    return this.writeRepository.create({
       nome: input.nome.trim(),
       email,
       senhaHash,
-      role: ROLE_PADRAO,
+      role,
     });
-
-    return this.toPublico(usuario);
   }
 
   async login(input: LoginUsuarioInput): Promise<LoginUsuarioResult> {
@@ -167,8 +212,22 @@ export class UsuarioService implements IUsuarioService {
     return this.toPublico(atualizado);
   }
 
-  async remove(id: string): Promise<void> {
-    const deleted = await this.writeRepository.delete(id);
+  async remove(actorId: string, targetId: string): Promise<void> {
+    if (actorId === targetId) {
+      throw new ValidationError("Não é permitido excluir o próprio usuário");
+    }
+
+    const alvo = await this.readRepository.findById(targetId);
+
+    if (!alvo) {
+      throw new NotFoundError("Usuário não encontrado");
+    }
+
+    if (alvo.role === "admin") {
+      await this.assertNaoEhUltimoAdmin();
+    }
+
+    const deleted = await this.writeRepository.delete(targetId);
 
     if (!deleted) {
       throw new NotFoundError("Usuário não encontrado");
@@ -190,6 +249,10 @@ export class UsuarioService implements IUsuarioService {
 
     if (!alvo) {
       throw new NotFoundError("Usuário não encontrado");
+    }
+
+    if (alvo.role === "admin" && role !== "admin") {
+      await this.assertNaoEhUltimoAdmin();
     }
 
     const atualizado = await this.writeRepository.update(targetId, { role });
@@ -233,6 +296,16 @@ export class UsuarioService implements IUsuarioService {
     if (senha.length < MIN_SENHA_LENGTH) {
       throw new ValidationError(
         `Senha deve ter no mínimo ${MIN_SENHA_LENGTH} caracteres`,
+      );
+    }
+  }
+
+  private async assertNaoEhUltimoAdmin(): Promise<void> {
+    const totalAdmins = await this.readRepository.countByRole("admin");
+
+    if (totalAdmins <= 1) {
+      throw new ConflictError(
+        "Não é permitido excluir ou rebaixar o último administrador",
       );
     }
   }

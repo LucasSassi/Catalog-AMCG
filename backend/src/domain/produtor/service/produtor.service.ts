@@ -3,6 +3,8 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../common/errors/app-error";
+import { MAX_ARQUIVO_BYTES, validarArquivoDataUrl } from "../../common/data-url";
+import type { IProdutoRepositoryWrite } from "../../produto/repository/produto.repository.write";
 import {
   CEP_LENGTH,
   CNPJ_LENGTH,
@@ -19,6 +21,7 @@ import {
   TIPO_DOCUMENTO,
   isTipoRedeSocial,
   isUfBrasil,
+  normalizarNumeroCadPro,
   type RegistroProdutorTipo,
   type StatusProdutor,
   type TipoDocumento,
@@ -31,30 +34,39 @@ import type {
   CadastrarProdutorInput,
   CatalogoDestaquesProdutores,
   CatalogoProdutores,
+  CatalogoProdutoresFiltros,
   Contato,
   Documento,
   Endereco,
   ListarProdutoresFiltros,
   Produtor,
   ProdutorCatalogo,
+  ProdutorCatalogoResumo,
+  ProdutorResumo,
   RedeSocialItem,
   RegistroProdutor,
 } from "../entity/produtor.entity";
 import type { IProdutorRepositoryRead } from "../repository/produtor.repository.read";
 import type { IProdutorRepositoryWrite } from "../repository/produtor.repository.write";
 
+const CATALOG_DEFAULT_PAGE_SIZE = 12;
+const CATALOG_MAX_PAGE_SIZE = 24;
+
 export interface ProdutorServiceDeps {
   readRepository: IProdutorRepositoryRead;
   writeRepository: IProdutorRepositoryWrite;
+  produtoWriteRepository: IProdutoRepositoryWrite;
 }
 
 export class ProdutorService implements IProdutorService {
   private readonly readRepository: IProdutorRepositoryRead;
   private readonly writeRepository: IProdutorRepositoryWrite;
+  private readonly produtoWriteRepository: IProdutoRepositoryWrite;
 
   constructor(deps: ProdutorServiceDeps) {
     this.readRepository = deps.readRepository;
     this.writeRepository = deps.writeRepository;
+    this.produtoWriteRepository = deps.produtoWriteRepository;
   }
 
   async create(input: CadastrarProdutorInput): Promise<Produtor> {
@@ -71,7 +83,7 @@ export class ProdutorService implements IProdutorService {
     const redesSociais = this.normalizeRedesSociais(input.redesSociais);
     const site = this.normalizeOptionalSite(input.site);
 
-    await this.assertDocumentoDisponivel(documento.numero);
+    await this.assertDocumentoDisponivel(documento);
     await this.assertRegistrosDisponiveis(registros.map((r) => r.numero));
 
     return this.writeRepository.create({
@@ -100,16 +112,28 @@ export class ProdutorService implements IProdutorService {
     return this.readRepository.list(filtros);
   }
 
-  async listCatalog(): Promise<CatalogoProdutores> {
-    const produtores = await this.readRepository.list({
-      ativo: true,
-      status: "APROVADO",
+  async listCatalog(
+    filtros: CatalogoProdutoresFiltros = {},
+  ): Promise<CatalogoProdutores> {
+    const pageSize = this.assertPageSize(
+      filtros.pageSize ?? CATALOG_DEFAULT_PAGE_SIZE,
+    );
+    const lastItemId = filtros.lastItemId?.trim();
+
+    const page = await this.readRepository.listCatalogResumoCursor({
+      pageSize,
+      ...(lastItemId ? { lastItemId } : {}),
     });
 
     return {
-      produtores: produtores.map((produtor) =>
-        this.toProdutorCatalogo(produtor),
-      ),
+      produtores: page.items
+        .filter(
+          (produtor) => produtor.ativo && produtor.status === "APROVADO",
+        )
+        .map((produtor) => this.toProdutorCatalogoResumo(produtor)),
+      pageSize,
+      nextLastItemId: page.nextLastItemId,
+      hasNext: page.nextLastItemId !== null,
     };
   }
 
@@ -183,9 +207,7 @@ export class ProdutorService implements IProdutorService {
     if (destaque && !atual.destaque) {
       const total = await this.readRepository.countDestaques();
       if (total >= MAX_DESTAQUES) {
-        throw new ValidationError(
-          "Limite de 3 destaques atingido — remova um destaque antes",
-        );
+        throw this.erroLimiteDestaques();
       }
     }
 
@@ -193,6 +215,14 @@ export class ProdutorService implements IProdutorService {
 
     if (!atualizado) {
       throw new NotFoundError("Produtor não encontrado");
+    }
+
+    if (destaque && !atual.destaque) {
+      const total = await this.readRepository.countDestaques();
+      if (total > MAX_DESTAQUES) {
+        await this.writeRepository.update(id, { destaque: false });
+        throw this.erroLimiteDestaques();
+      }
     }
 
     return atualizado;
@@ -242,7 +272,7 @@ export class ProdutorService implements IProdutorService {
       status?: StatusProdutor;
       motivoRejeicao?: string | null;
       revisao?: number;
-      origemPendencia?: "CADASTRO" | "ALTERACAO";
+      origemPendencia?: "CADASTRO" | "ALTERACAO" | null;
       camposAlterados?: string[];
       alteradoPor?: string;
       alteradoEm?: Date;
@@ -261,10 +291,10 @@ export class ProdutorService implements IProdutorService {
 
     if (input.documento !== undefined) {
       const documento = this.normalizeDocumento(input.documento);
-      if (documento.numero !== atual.documento.numero) {
-        await this.assertDocumentoDisponivel(documento.numero);
+      if (!this.mesmoDocumento(documento, atual.documento)) {
+        await this.assertDocumentoDisponivel(documento, id);
+        data.documento = documento;
       }
-      data.documento = documento;
     }
 
     if (input.registros !== undefined) {
@@ -293,17 +323,28 @@ export class ProdutorService implements IProdutorService {
       data.historia = this.assertHistoria(input.historia);
     }
 
+    const arquivosExistentes = new Map(
+      [atual.logo, atual.banner, ...atual.fotos]
+        .filter((arquivo): arquivo is Arquivo => arquivo !== undefined)
+        .map((arquivo) => [arquivo.url, arquivo.contentType] as const),
+    );
+
     if (input.logo !== undefined) {
-      data.logo = input.logo === null ? null : this.normalizeArquivo(input.logo);
+      data.logo =
+        input.logo === null
+          ? null
+          : this.normalizeArquivo(input.logo, arquivosExistentes);
     }
 
     if (input.fotos !== undefined) {
-      data.fotos = this.normalizeFotos(input.fotos, 0);
+      data.fotos = this.normalizeFotos(input.fotos, 0, arquivosExistentes);
     }
 
     if (input.banner !== undefined) {
       data.banner =
-        input.banner === null ? null : this.normalizeArquivo(input.banner);
+        input.banner === null
+          ? null
+          : this.normalizeArquivo(input.banner, arquivosExistentes);
     }
 
     if (input.redesSociais !== undefined) {
@@ -347,8 +388,11 @@ export class ProdutorService implements IProdutorService {
       throw new ValidationError(
         "Salve as alterações antes de decidir a aprovação",
       );
-    if (input.status === "APROVADO") data.ativo = true;
-    else if (input.status !== undefined) {
+    if (input.status === "APROVADO") {
+      data.ativo = true;
+      data.origemPendencia = null;
+      data.camposAlterados = [];
+    } else if (input.status !== undefined) {
       data.ativo = false;
       data.destaque = false;
     }
@@ -395,6 +439,10 @@ export class ProdutorService implements IProdutorService {
       );
     }
 
+    if (!this.estaVisivel(atualizado)) {
+      await this.produtoWriteRepository.removerDestaquesDoProdutor(id);
+    }
+
     return atualizado;
   }
 
@@ -414,6 +462,8 @@ export class ProdutorService implements IProdutorService {
     if (!atualizado) {
       throw new NotFoundError("Produtor não encontrado");
     }
+
+    await this.produtoWriteRepository.removerDestaquesDoProdutor(id);
   }
 
   async hardRemove(id: string): Promise<void> {
@@ -428,6 +478,34 @@ export class ProdutorService implements IProdutorService {
     if (!removed) {
       throw new NotFoundError("Produtor não encontrado");
     }
+  }
+
+  private assertPageSize(pageSize: number): number {
+    if (!Number.isInteger(pageSize) || pageSize < 1) {
+      throw new ValidationError(
+        "pageSize deve ser um inteiro maior ou igual a 1",
+      );
+    }
+    if (pageSize > CATALOG_MAX_PAGE_SIZE) {
+      throw new ValidationError(`pageSize máximo é ${CATALOG_MAX_PAGE_SIZE}`);
+    }
+    return pageSize;
+  }
+
+  private toProdutorCatalogoResumo(
+    produtor: ProdutorResumo,
+  ): ProdutorCatalogoResumo {
+    return {
+      id: produtor.id,
+      nome: produtor.nomeEmpresa,
+      municipio: produtor.cidade,
+      destaque: produtor.destaque,
+      ...(produtor.logo !== undefined
+        ? { logo: produtor.logo }
+        : produtor.primeiraFoto !== undefined
+          ? { foto: produtor.primeiraFoto }
+          : {}),
+    };
   }
 
   private toProdutorCatalogo(produtor: Produtor): ProdutorCatalogo {
@@ -457,9 +535,29 @@ export class ProdutorService implements IProdutorService {
     };
   }
 
-  private async assertDocumentoDisponivel(numero: string): Promise<void> {
-    const existing = await this.readRepository.findByDocumentoNumero(numero);
-    if (existing) {
+  private estaVisivel(produtor: Produtor): boolean {
+    return produtor.ativo && produtor.status === "APROVADO";
+  }
+
+  private mesmoDocumento(novo: Documento, atual: Documento): boolean {
+    if (novo.tipo !== atual.tipo) {
+      return false;
+    }
+    if (novo.tipo === "CAD_PRO") {
+      return novo.numero === normalizarNumeroCadPro(atual.numero);
+    }
+    return novo.numero === atual.numero;
+  }
+
+  private async assertDocumentoDisponivel(
+    documento: Documento,
+    ignorarProdutorId?: string,
+  ): Promise<void> {
+    const existing = await this.readRepository.findByDocumentoNumero(
+      documento.numero,
+      documento.tipo,
+    );
+    if (existing && existing.id !== ignorarProdutorId) {
       throw new ConflictError("Documento já cadastrado");
     }
   }
@@ -511,7 +609,11 @@ export class ProdutorService implements IProdutorService {
     return trimmed;
   }
 
-  private normalizeFotos(fotos: Arquivo[], minFotos = MIN_FOTOS): Arquivo[] {
+  private normalizeFotos(
+    fotos: Arquivo[],
+    minFotos = MIN_FOTOS,
+    arquivosExistentes: ReadonlyMap<string, string> = new Map(),
+  ): Arquivo[] {
     if (!Array.isArray(fotos)) {
       throw new ValidationError("Fotos inválidas");
     }
@@ -522,22 +624,19 @@ export class ProdutorService implements IProdutorService {
       );
     }
 
-    return fotos.map((foto) => this.normalizeArquivo(foto));
+    return fotos.map((foto) => this.normalizeArquivo(foto, arquivosExistentes));
   }
 
-  private normalizeArquivo(arquivo: Arquivo): Arquivo {
+  private normalizeArquivo(
+    arquivo: Arquivo,
+    arquivosExistentes: ReadonlyMap<string, string> = new Map(),
+  ): Arquivo {
     const url = arquivo.url.trim();
     const contentType = arquivo.contentType.trim().toLowerCase();
     const nomeOriginal = arquivo.nomeOriginal.trim();
 
     if (!url) {
       throw new ValidationError("URL do arquivo é obrigatória");
-    }
-
-    try {
-      new URL(url);
-    } catch {
-      throw new ValidationError("URL do arquivo inválida");
     }
 
     if (!(CONTENT_TYPES_IMAGEM as readonly string[]).includes(contentType)) {
@@ -548,7 +647,20 @@ export class ProdutorService implements IProdutorService {
       throw new ValidationError("Nome original do arquivo é obrigatório");
     }
 
+    if (arquivosExistentes.get(url) !== contentType) {
+      validarArquivoDataUrl(url, {
+        contentType,
+        maxBytes: MAX_ARQUIVO_BYTES,
+      });
+    }
+
     return { url, contentType, nomeOriginal };
+  }
+
+  private erroLimiteDestaques(): ValidationError {
+    return new ValidationError(
+      `Limite de ${MAX_DESTAQUES} destaques atingido — remova um destaque antes`,
+    );
   }
 
   private normalizeRedesSociais(
@@ -604,10 +716,15 @@ export class ProdutorService implements IProdutorService {
       return undefined;
     }
 
+    let protocolo: string;
     try {
-      new URL(trimmed);
+      protocolo = new URL(trimmed).protocol;
     } catch {
       throw new ValidationError("Site inválido");
+    }
+
+    if (protocolo !== "http:" && protocolo !== "https:") {
+      throw new ValidationError("Site deve começar com http:// ou https://");
     }
 
     return trimmed;
@@ -619,6 +736,10 @@ export class ProdutorService implements IProdutorService {
     }
 
     let numero = documento.numero.trim();
+
+    if (documento.tipo === "CAD_PRO") {
+      numero = normalizarNumeroCadPro(numero);
+    }
 
     if (documento.tipo === "CPF" || documento.tipo === "CNPJ") {
       numero = numero.replace(/\D/g, "");

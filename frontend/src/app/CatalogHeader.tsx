@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import logoCatalogo from '../shared/assets/logo-catalogo-campos-gerais-branca.png'
+import logoCatalogo from '../shared/assets/logo-catalogo-campos-gerais-branca.webp'
 import {
   MobileNavGroup,
   NavDropdown,

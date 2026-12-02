@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { listSimilarProducts } from '../api/products'
 import type { CatalogProduct } from '../types'
 
+const EMPTY_PRODUCTS: CatalogProduct[] = []
+
 /**
  * Até 3 produtos sorteados pelo backend: mesma categoria do produto, de
  * produtores diferentes do dono dele (um por produtor).
@@ -28,7 +30,7 @@ export function useSimilarProducts(produtoId: string | undefined) {
       .catch(() => {
         // Seção complementar: em caso de erro ela simplesmente não aparece.
         if (isCurrent) {
-          setResult({ produtoId, products: [] })
+          setResult({ produtoId, products: EMPTY_PRODUCTS })
         }
       })
 
@@ -40,7 +42,7 @@ export function useSimilarProducts(produtoId: string | undefined) {
   const isCurrentResult = Boolean(produtoId) && result?.produtoId === produtoId
 
   return {
-    products: isCurrentResult && result ? result.products : [],
+    products: isCurrentResult && result ? result.products : EMPTY_PRODUCTS,
     isLoading: Boolean(produtoId) && !isCurrentResult,
   }
 }

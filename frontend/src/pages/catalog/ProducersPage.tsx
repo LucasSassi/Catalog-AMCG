@@ -1,10 +1,13 @@
 import { Link } from 'react-router-dom'
 import { ProducerCard } from '../../features/produtor/components/ProducerCard'
 import { useCatalogProducers } from '../../features/produtor/hooks/useCatalogProducers'
+import { Button } from '../../shared/components/Button'
 import { Feedback } from '../../shared/components/Feedback'
 
 export function ProducersPage() {
-  const { producers, isLoading, error } = useCatalogProducers()
+  const { producers, isLoading, error, hasNext, loadMore, retry } =
+    useCatalogProducers()
+  const isFirstLoad = producers.length === 0
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -17,26 +20,58 @@ export function ProducersPage() {
         </p>
       </div>
 
-      {isLoading ? <Feedback title="Carregando produtores..." /> : null}
-
-      {!isLoading && error ? (
-        <Feedback
-          tone="error"
-          title="Não foi possível carregar os produtores"
-          description={error}
-        />
+      {isFirstLoad && isLoading ? (
+        <Feedback title="Carregando produtores..." />
       ) : null}
 
-      {!isLoading && !error && producers.length === 0 ? (
+      {isFirstLoad && !isLoading && error ? (
+        <div className="flex flex-col items-center gap-4">
+          <Feedback
+            tone="error"
+            title="Não foi possível carregar os produtores"
+            description={error}
+          />
+          <Button onClick={retry}>Tentar novamente</Button>
+        </div>
+      ) : null}
+
+      {isFirstLoad && !isLoading && !error ? (
         <Feedback title="Nenhum produtor disponível no momento" />
       ) : null}
 
-      {!isLoading && !error && producers.length > 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {producers.map((producer) => (
-            <ProducerCard key={producer.id} producer={producer} />
-          ))}
-        </div>
+      {!isFirstLoad ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {producers.map((producer) => (
+              <ProducerCard key={producer.id} producer={producer} />
+            ))}
+          </div>
+
+          {error && !isLoading ? (
+            <div
+              role="alert"
+              className="mt-8 flex flex-wrap items-center justify-center gap-3 text-sm text-red-800"
+            >
+              <p>Não foi possível carregar mais produtores. {error}</p>
+              <Button variant="secondary" onClick={retry}>
+                Tentar novamente
+              </Button>
+            </div>
+          ) : null}
+
+          {hasNext ? (
+            <div className="mt-8 flex justify-center">
+              <Button
+                variant="secondary"
+                onClick={loadMore}
+                disabled={isLoading}
+                aria-busy={isLoading}
+              >
+                {isLoading ? 'Carregando...' : 'Carregar mais'}
+              </Button>
+            </div>
+          ) : null}
+        </>
       ) : null}
 
       <div className="mt-8 text-center">

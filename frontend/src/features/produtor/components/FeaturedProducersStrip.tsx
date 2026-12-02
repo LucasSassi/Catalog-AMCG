@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import logoPlaceholder from '../../../shared/assets/logo-catalogo-campos-gerais.png'
+import logoPlaceholder from '../../../shared/assets/logo-catalogo-campos-gerais.webp'
 import {
   buildThumbnailUrl,
   THUMBNAIL_WIDTH,

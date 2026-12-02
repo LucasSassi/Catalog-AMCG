@@ -119,8 +119,25 @@ export type UpdateOwnProducerInput = Partial<Pick<
   site?: string | null
 }
 
+export interface CatalogProducerSummary {
+  id: string
+  nome: string
+  municipio: string
+  destaque: boolean
+  logo?: ProducerFile
+  foto?: ProducerFile
+}
+
 export interface ProducerCatalog {
-  produtores: CatalogProducer[]
+  produtores: CatalogProducerSummary[]
+  pageSize: number
+  nextLastItemId: string | null
+  hasNext: boolean
+}
+
+export interface ProducerCatalogFilters {
+  pageSize?: number
+  lastItemId?: string
 }
 
 export interface CreateProducerInput {

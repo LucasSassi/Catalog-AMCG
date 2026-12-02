@@ -4,6 +4,7 @@ import type {
   UpdateUsuarioData,
 } from "../../domain/usuario/repository/usuario.repository.write";
 import type { IUsuarioRepositoryRead } from "../../domain/usuario/repository/usuario.repository.read";
+import type { RoleUsuario } from "../../domain/usuario/entity/usuario.constants";
 import type { Usuario } from "../../domain/usuario/entity/usuario.entity";
 
 export class InMemoryUsuarioRepository
@@ -30,6 +31,16 @@ export class InMemoryUsuarioRepository
     return Array.from(this.items.values()).sort(
       (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
     );
+  }
+
+  async countByRole(role: RoleUsuario): Promise<number> {
+    let total = 0;
+    for (const usuario of this.items.values()) {
+      if (usuario.role === role) {
+        total += 1;
+      }
+    }
+    return total;
   }
 
   async create(data: CreateUsuarioData): Promise<Usuario> {
@@ -67,6 +78,23 @@ export class InMemoryUsuarioRepository
 
   async delete(id: string): Promise<boolean> {
     return this.items.delete(id);
+  }
+
+  seed(usuario: Pick<Usuario, "id" | "email" | "role"> & Partial<Usuario>): Usuario {
+    const now = new Date();
+    const completo: Usuario = {
+      nome: usuario.email,
+      senhaHash: "",
+      createdAt: now,
+      updatedAt: now,
+      ...usuario,
+    };
+    this.items.set(completo.id, completo);
+    const numero = Number(completo.id);
+    if (Number.isInteger(numero) && numero >= this.sequence) {
+      this.sequence = numero + 1;
+    }
+    return completo;
   }
 
   clear(): void {

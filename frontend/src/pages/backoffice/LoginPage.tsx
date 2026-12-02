@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { LoginForm } from '../../features/auth/components/LoginForm'
-import amcgLogo from '../../shared/assets/LOGO_AMCG_b.png'
+import amcgLogo from '../../shared/assets/logo-amcg-branca.webp'
 
 export function LoginPage() {
   const navigate = useNavigate()

@@ -29,7 +29,7 @@ export interface CreateProdutorData {
 
 export interface UpdateProdutorData {
   revisao?: number;
-  origemPendencia?: "CADASTRO" | "ALTERACAO";
+  origemPendencia?: "CADASTRO" | "ALTERACAO" | null;
   camposAlterados?: string[];
   alteradoPor?: string;
   alteradoEm?: Date;

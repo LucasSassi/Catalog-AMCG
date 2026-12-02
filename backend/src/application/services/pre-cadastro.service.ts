@@ -5,14 +5,19 @@ import {
   AppError,
   ConflictError,
   NotFoundError,
+  TooManyRequestsError,
   ValidationError,
 } from "../../domain/common/errors/app-error";
-import { TIPO_DOCUMENTO } from "../../domain/produtor/entity/produtor.constants";
+import {
+  TIPO_DOCUMENTO,
+  normalizarNumeroCadPro,
+} from "../../domain/produtor/entity/produtor.constants";
 import {
   ProdutorModel,
   type ProdutorModelDocument,
 } from "../../infraestructure/db/mongo/models/produtor.model";
 import { UsuarioModel } from "../../infraestructure/db/mongo/models/usuario.model";
+import { buildCadProRegex } from "../../infraestructure/repository/produtor/produtor.repository.read";
 import { CodigoVerificacaoRepository } from "../../infraestructure/repository/verificacao/codigo-verificacao.repository";
 import { ConsoleEmailSender, type IEmailSender } from "./email/email-sender";
 import type { ICodigoVerificacaoRepository } from "./verificacao/codigo-verificacao.repository";
@@ -29,8 +34,9 @@ export const documentoVinculoSchema = z
   }))
   .refine(
     (doc) =>
-      doc.tipo === "CAD_PRO" ||
-      doc.numero.length === (doc.tipo === "CPF" ? 11 : 14),
+      doc.tipo === "CAD_PRO"
+        ? doc.numero.length > 0
+        : doc.numero.length === (doc.tipo === "CPF" ? 11 : 14),
     "Número de documento inválido para o tipo selecionado",
   );
 
@@ -39,6 +45,9 @@ export const CODIGO_VERIFICACAO_VALIDADE_MINUTOS = 10;
 export const CODIGO_VERIFICACAO_MAX_TENTATIVAS = 5;
 /** Intervalo mínimo entre dois e-mails para o mesmo pré-cadastro. */
 export const CODIGO_VERIFICACAO_REENVIO_SEGUNDOS = 60;
+/** Máximo de códigos enviados para o mesmo pré-cadastro dentro da janela. */
+export const CODIGO_VERIFICACAO_MAX_ENVIOS = 5;
+export const CODIGO_VERIFICACAO_JANELA_ENVIOS_MINUTOS = 60;
 
 export const verificarCodigoSchema = z
   .object({
@@ -106,8 +115,9 @@ export interface PreCadastroDeps {
  * Vínculo de conta a um pré-cadastro existente:
  * 1. `consultar`: acha o pré-cadastro pelo documento e envia um código para o
  *    e-mail que JÁ estava no cadastro (não devolve nenhum dado do produtor);
- * 2. `verificar`: com o código certo, devolve os dados e o `confirmacaoToken`;
- * 3. `confirmar`: vincula a conta autenticada usando esse token.
+ * 2. `verificar`: com o código certo, devolve os dados e o `confirmacaoToken`
+ *    preso à conta autenticada;
+ * 3. `confirmar`: vincula a mesma conta autenticada usando esse token.
  * Assim, quem só sabe o número do documento não consegue tomar o perfil.
  */
 export class PreCadastroService {
@@ -132,21 +142,20 @@ export class PreCadastroService {
         ));
   }
 
-  async consultar(userId: string | undefined, input: unknown) {
-    if (userId) await contaSemVinculo(userId);
+  async consultar(userId: string, input: unknown) {
+    await contaSemVinculo(userId);
     const parsed = documentoVinculoSchema.safeParse(input);
     if (!parsed.success)
       throw new ValidationError(
         parsed.error.issues.map((i) => i.message).join("; "),
       );
     const documento = parsed.data;
-    const numeros =
-      documento.tipo === "CAD_PRO"
-        ? [documento.numero, `CAD-${documento.numero}`]
-        : [documento.numero];
     const encontrados = await ProdutorModel.find({
       "documento.tipo": documento.tipo,
-      "documento.numero": { $in: numeros },
+      "documento.numero":
+        documento.tipo === "CAD_PRO"
+          ? { $regex: buildCadProRegex(documento.numero), $options: "i" }
+          : documento.numero,
     }).limit(2);
     if (!encontrados.length) return { encontrado: false as const };
     if (encontrados.length > 1)
@@ -164,35 +173,56 @@ export class PreCadastroService {
 
     const emailMascarado = mascararEmail(email);
     const agora = this.agora();
-    const ultimo = await this.codigos.findUltimoPorProdutor(produtorId);
-    const segundosDesdeUltimo = ultimo
-      ? (agora.getTime() - ultimo.criadoEm.getTime()) / 1000
-      : Number.POSITIVE_INFINITY;
-
-    // Evita disparar vários e-mails seguidos: reaproveita o desafio recente.
-    if (
-      ultimo &&
-      ultimo.expiraEm > agora &&
-      segundosDesdeUltimo < CODIGO_VERIFICACAO_REENVIO_SEGUNDOS
-    ) {
-      return {
-        encontrado: true as const,
-        verificacaoId: ultimo.id,
-        emailMascarado,
-        reenvioEmSegundos: Math.ceil(
-          CODIGO_VERIFICACAO_REENVIO_SEGUNDOS - segundosDesdeUltimo,
-        ),
-      };
-    }
-
+    const janelaMs = CODIGO_VERIFICACAO_JANELA_ENVIOS_MINUTOS * 60 * 1000;
     const codigo = this.gerarCodigo();
-    const desafio = await this.codigos.substituir({
+    const desafio = await this.codigos.criar({
       produtorId,
       codigoHash: this.hashCodigo(produtorId, codigo),
       expiraEm: new Date(
         agora.getTime() + CODIGO_VERIFICACAO_VALIDADE_MINUTOS * 60 * 1000,
       ),
+      removerEm: new Date(agora.getTime() + janelaMs),
     });
+
+    const vencedor = await this.codigos.findPrimeiroRecentePorProdutor(
+      produtorId,
+      new Date(agora.getTime() - CODIGO_VERIFICACAO_REENVIO_SEGUNDOS * 1000),
+      CODIGO_VERIFICACAO_MAX_TENTATIVAS,
+    );
+    if (!vencedor) {
+      await this.codigos.delete(desafio.id);
+      throw new ConflictError(
+        "Não foi possível gerar o código agora. Tente novamente",
+      );
+    }
+
+    const enviosRecentes = await this.codigos.contarDesde(
+      produtorId,
+      new Date(agora.getTime() - janelaMs),
+      vencedor,
+    );
+    if (enviosRecentes > CODIGO_VERIFICACAO_MAX_ENVIOS) {
+      await this.codigos.delete(desafio.id);
+      throw new TooManyRequestsError(
+        "Muitos códigos foram enviados para esse pré-cadastro. Aguarde uma hora e tente novamente",
+      );
+    }
+
+    if (vencedor.id !== desafio.id) {
+      await this.codigos.delete(desafio.id);
+      const segundosDesdeVencedor =
+        (agora.getTime() - vencedor.criadoEm.getTime()) / 1000;
+      return {
+        encontrado: true as const,
+        verificacaoId: vencedor.id,
+        emailMascarado,
+        reenvioEmSegundos: Math.ceil(
+          CODIGO_VERIFICACAO_REENVIO_SEGUNDOS - segundosDesdeVencedor,
+        ),
+      };
+    }
+
+    await this.codigos.invalidarOutros(produtorId, desafio.id);
 
     try {
       await this.emailSender.send(
@@ -216,8 +246,8 @@ export class PreCadastroService {
   }
 
   /** Confere o código enviado por e-mail e só então libera os dados do pré-cadastro. */
-  async verificar(userId: string | undefined, input: unknown) {
-    if (userId) await contaSemVinculo(userId);
+  async verificar(userId: string, input: unknown) {
+    await contaSemVinculo(userId);
     const parsed = verificarCodigoSchema.safeParse(input);
     if (!parsed.success)
       throw new ValidationError(
@@ -231,18 +261,18 @@ export class PreCadastroService {
         "Código expirado ou inválido. Consulte seu documento novamente para receber um novo código",
       );
 
-    if (desafio.tentativas >= CODIGO_VERIFICACAO_MAX_TENTATIVAS) {
-      await this.codigos.delete(desafio.id);
+    const tentativas = await this.codigos.registrarTentativa(
+      desafio.id,
+      CODIGO_VERIFICACAO_MAX_TENTATIVAS,
+    );
+    if (tentativas === null)
       throw new ValidationError(
         "Muitas tentativas incorretas. Consulte seu documento novamente para receber um novo código",
       );
-    }
 
     if (!this.codigoConfere(desafio.produtorId, codigo, desafio.codigoHash)) {
-      const tentativas = await this.codigos.registrarTentativa(desafio.id);
       const restantes = CODIGO_VERIFICACAO_MAX_TENTATIVAS - tentativas;
       if (restantes <= 0) {
-        await this.codigos.delete(desafio.id);
         throw new ValidationError(
           "Código incorreto. Você atingiu o limite de tentativas; consulte seu documento novamente para receber um novo código",
         );
@@ -252,8 +282,10 @@ export class PreCadastroService {
       );
     }
 
-    // Código de uso único.
-    await this.codigos.delete(desafio.id);
+    if (!(await this.codigos.invalidar(desafio.id)))
+      throw new ValidationError(
+        "Código expirado ou inválido. Consulte seu documento novamente para receber um novo código",
+      );
 
     const producer = await ProdutorModel.findById(desafio.produtorId);
     if (!producer)
@@ -272,7 +304,7 @@ export class PreCadastroService {
         audience: "vinculo-pre-cadastro",
       });
       if (typeof decoded === "string") throw new Error();
-      if (decoded.sub && decoded.sub !== userId) throw new Error();
+      if (decoded.sub !== userId) throw new Error();
       payload = decoded;
     } catch {
       throw new ValidationError(
@@ -300,7 +332,7 @@ export class PreCadastroService {
   }
 
   private liberarPreCadastro(
-    userId: string | undefined,
+    userId: string,
     producer: ProdutorModelDocument,
   ) {
     const documento = {
@@ -316,7 +348,7 @@ export class PreCadastroService {
       documento,
     };
     const confirmacaoToken = jwt.sign(claims, this.jwtSecret, {
-      ...(userId ? { subject: userId } : {}),
+      subject: userId,
       audience: "vinculo-pre-cadastro",
       expiresIn: "10m",
     });
@@ -364,7 +396,7 @@ export class PreCadastroService {
 
 function normalizarNumeroDocumento(tipo: string, numero: string): string {
   return tipo === "CAD_PRO"
-    ? numero.replace(/^CAD-/i, "").trim()
+    ? normalizarNumeroCadPro(numero)
     : numero.replace(/\D/g, "");
 }
 

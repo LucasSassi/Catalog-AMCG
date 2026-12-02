@@ -1,18 +1,18 @@
 import { Link } from 'react-router-dom'
-import logoPlaceholder from '../../../shared/assets/logo-catalogo-campos-gerais.png'
+import logoPlaceholder from '../../../shared/assets/logo-catalogo-campos-gerais.webp'
 import {
   buildThumbnailUrl,
   THUMBNAIL_WIDTH,
 } from '../../../shared/lib/buildThumbnailUrl'
-import type { CatalogProducer } from '../types'
+import type { CatalogProducerSummary } from '../types'
 
 interface ProducerCardProps {
-  producer: CatalogProducer
+  producer: CatalogProducerSummary
 }
 
 export function ProducerCard({ producer }: ProducerCardProps) {
   const hasLogo = Boolean(producer.logo)
-  const cover = producer.logo ?? producer.fotos[0]
+  const cover = producer.logo ?? producer.foto
   const imageSrc = cover
     ? buildThumbnailUrl(cover.url, THUMBNAIL_WIDTH.card)
     : logoPlaceholder
