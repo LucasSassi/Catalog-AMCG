@@ -75,6 +75,8 @@ export interface Producer {
   historia: string
   logo?: ProducerFile
   fotos: ProducerFile[]
+  /** Capa larga usada quando o produtor aparece em destaque no catálogo. */
+  banner?: ProducerFile
   redesSociais: ProducerSocialNetwork[]
   site?: string
   ativo: boolean
@@ -94,10 +96,27 @@ export interface CatalogProducer {
   historia: string
   logo?: ProducerFile
   fotos: ProducerFile[]
+  banner?: ProducerFile
   /** Ausente quando o produtor optou por não exibir o endereço no site. */
   endereco?: CatalogProducerAddress
   redesSociais: ProducerSocialNetwork[]
   site?: string
+}
+
+export interface ProfileResponse {
+  vinculado: boolean
+  produtor: Producer | null
+}
+
+export type UpdateOwnProducerInput = Partial<Pick<
+  Producer,
+  'nomeEmpresa' | 'municipioId' | 'documento' | 'registros' | 'contato' |
+  'endereco' | 'exibirEndereco' | 'historia' | 'fotos' | 'redesSociais'
+>> & {
+  revisao: number
+  logo?: ProducerFile | null
+  banner?: ProducerFile | null
+  site?: string | null
 }
 
 export interface ProducerCatalog {

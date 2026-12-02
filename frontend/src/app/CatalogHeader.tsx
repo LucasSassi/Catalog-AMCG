@@ -7,6 +7,7 @@ import {
   type NavDropdownItem,
 } from '../shared/components/NavDropdown'
 import { BackToCatalogLink } from './BackToCatalogLink'
+import { AccountAccess } from '../features/auth/components/AccountAccess'
 
 const CATALOG_HOME_PATH = '/'
 
@@ -20,6 +21,7 @@ export function CatalogHeader() {
 
   const catalogItems: NavDropdownItem[] = [
     { label: 'Conheça o Projeto', to: '/quem-somos' },
+    { label: 'Dúvidas e Contato', to: '/quem-somos#contato' },
     {
       label: 'Baixe os Catálogos',
       href: 'https://www.amcg.com.br',
@@ -34,12 +36,6 @@ export function CatalogHeader() {
   const productsItems: NavDropdownItem[] = [
     { label: 'Produtos de Destaque', to: '/#produtos-destaque' },
     { label: 'Produtos Catálogo', to: '/#produtos' },
-  ]
-
-  const joinItems: NavDropdownItem[] = [
-    { label: 'Cadastrar', to: '/inscricao' },
-    { label: 'Meu perfil', to: '/minha-conta/perfil' },
-    { label: 'Dúvidas e Contato', to: '/quem-somos#contato' },
   ]
 
   function closeMobile() {
@@ -75,19 +71,8 @@ export function CatalogHeader() {
             label="Conheça nossos Produtos"
             items={productsItems}
           />
-          <NavDropdown
-            label="Faça parte do Catálogo"
-            items={joinItems}
-            align="right"
-          />
+          <AccountAccess />
         </nav>
-
-        <Link
-          to="/backoffice"
-          className="absolute bottom-1 right-2 text-xs font-semibold uppercase tracking-wide text-muted transition hover:text-accent-yellow-soft lg:right-8"
-        >
-          Acessar painel
-        </Link>
       </div>
 
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 md:hidden">
@@ -101,14 +86,17 @@ export function CatalogHeader() {
             />
           </Link>
         </div>
-        <button
-          type="button"
-          className="min-h-11 rounded-lg border border-success px-3 py-2 text-sm font-semibold text-white"
-          aria-expanded={isMobileOpen}
-          onClick={() => setIsMobileOpen((current) => !current)}
-        >
-          Menu
-        </button>
+        <div className="flex items-center gap-3">
+          <AccountAccess onClick={closeMobile} />
+          <button
+            type="button"
+            className="min-h-11 rounded-lg border border-success px-3 py-2 text-sm font-semibold text-white"
+            aria-expanded={isMobileOpen}
+            onClick={() => setIsMobileOpen((current) => !current)}
+          >
+            Menu
+          </button>
+        </div>
       </div>
 
       {isMobileOpen ? (
@@ -116,6 +104,9 @@ export function CatalogHeader() {
           <MobileNavGroup label="Conheça o Catálogo">
             <Link to="/quem-somos" className={linkClassName} onClick={closeMobile}>
               Conheça o Projeto
+            </Link>
+            <Link to="/quem-somos#contato" className={linkClassName} onClick={closeMobile}>
+              Dúvidas e Contato
             </Link>
             <a
               href="https://www.amcg.com.br"
@@ -151,36 +142,6 @@ export function CatalogHeader() {
               Produtos Catálogo
             </Link>
           </MobileNavGroup>
-          <MobileNavGroup label="Faça parte do Catálogo">
-            <Link
-              to="/inscricao"
-              className={linkClassName}
-              onClick={closeMobile}
-            >
-              Cadastrar
-            </Link>
-            <Link
-              to="/minha-conta/perfil"
-              className={linkClassName}
-              onClick={closeMobile}
-            >
-              Meu perfil
-            </Link>
-            <Link
-              to="/quem-somos#contato"
-              className={linkClassName}
-              onClick={closeMobile}
-            >
-              Dúvidas e Contato
-            </Link>
-          </MobileNavGroup>
-          <Link
-            to="/backoffice"
-            className="block px-4 py-3 text-sm font-semibold text-accent-yellow-soft"
-            onClick={closeMobile}
-          >
-            Acessar painel
-          </Link>
         </nav>
       ) : null}
     </header>

@@ -91,7 +91,7 @@ docker compose -f docker-compose.dev.yml up --build
 | Serviço | URL |
 | -------- | --- |
 | Catálogo (Vite) | http://localhost:5173 |
-| Backoffice (login) | http://localhost:5173/backoffice/login |
+| Entrar / criar conta | http://localhost:5173/minha-conta/login |
 | API (health) | http://localhost:3000/api/health |
 | Catálogo público (API) | http://localhost:3000/api/produtos/catalogo |
 | MongoDB | localhost:27017 |
@@ -147,7 +147,7 @@ docker compose up
 | Serviço | URL |
 | -------- | --- |
 | Catálogo | http://localhost |
-| Backoffice (login) | http://localhost/backoffice/login |
+| Entrar / criar conta | http://localhost/minha-conta/login |
 | API (health) | http://localhost:3000/api/health |
 | Catálogo público (API) | http://localhost:3000/api/produtos/catalogo |
 
@@ -175,7 +175,9 @@ frontend/src/
 └── styles/                     Tailwind + tokens de marca
 ```
 
-Rotas principais: `/` (catálogo público), `/backoffice/login`, `/backoffice` (painel autenticado).
+Rotas principais: `/` (catálogo público), `/minha-conta/login` (entrada única e criação de conta), `/minha-conta/perfil` (perfil do produtor) e `/backoffice` (painel administrativo). Após entrar, administradores acessam o painel e produtores acessam o perfil. Os endereços antigos `/backoffice/login` e `/inscricao` redirecionam para a entrada única.
+
+Em **Meu perfil**, o produtor pode editar seus dados cadastrais, documento, registros, endereço, contatos, redes sociais e imagens. Alterações efetivas ficam aguardando aprovação administrativa antes de aparecer no catálogo. O e-mail de contato do produtor é separado do e-mail usado para entrar na conta.
 
 ```text
 backend/src/

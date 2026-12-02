@@ -7,22 +7,26 @@ import { CatalogPagination } from '../../features/produto/components/CatalogPagi
 import type { Product } from '../../features/produto/types'
 import { MAX_DESCRICAO_BREVE_LENGTH } from '../../features/produto/constants'
 import { apiRequest } from '../../shared/api/client'
-import { isAuthTokenValid } from '../../shared/api/auth-token'
+import { isAdminAuthToken } from '../../shared/api/auth-token'
+import { useSession } from '../../features/auth/session-context'
 import { Modal } from '../../shared/components/Modal'
 import { Button } from '../../shared/components/Button'
 import { useManagementPage } from '../../shared/lib/useManagementPage'
+import { revealFirstInvalidField } from '../../shared/lib/form-validation'
 import { formatCurrency } from '../../shared/lib/formatCurrency'
 
 export function AccountLoginPage() {
   const [register, setRegister] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
+  const { authenticated, isAdmin } = useSession()
+  const destination = () => isAdminAuthToken() ? '/backoffice' : '/minha-conta/perfil'
   const loginNotice = (location.state as { loginNotice?: string } | null)?.loginNotice
-  if (isAuthTokenValid()) return <Navigate to="/minha-conta/perfil" replace />
+  if (authenticated) return <Navigate to={isAdmin ? '/backoffice' : '/minha-conta/perfil'} replace />
   return (
     <main className="mx-auto max-w-lg p-6">
       <h1 className="text-2xl font-bold">
-        {register ? 'Criar conta' : 'Acessar meu perfil'}
+        {register ? 'Criar conta' : 'Entrar'}
       </h1>
       {loginNotice && !register && (
         <p role="status" className="mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-900">
@@ -30,15 +34,15 @@ export function AccountLoginPage() {
         </p>
       )}
       {register ? (
-        <RegisterForm onSuccess={() => navigate('/minha-conta/perfil')} />
+        <RegisterForm onSuccess={() => navigate(destination(), { replace: true })} />
       ) : (
         <LoginForm
           showRemember
-          onSuccess={() => navigate('/minha-conta/perfil')}
+          onSuccess={() => navigate(destination(), { replace: true })}
         />
       )}
       <button className="mt-6 underline" onClick={() => setRegister(!register)}>
-        {register ? 'Já tenho uma conta' : 'Criar uma conta'}
+        {register ? 'Já tenho uma conta' : 'Não tenho uma conta'}
       </button>
     </main>
   )
@@ -137,8 +141,13 @@ function ProductOwnerEdit({
     [divulgacao, setDivulgacao] = useState(product.fotosDivulgacao)
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
-  async function save(e: FormEvent) {
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    const invalid = revealFirstInvalidField(e.currentTarget)
+    if (invalid) {
+      setError(invalid)
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -169,7 +178,7 @@ function ProductOwnerEdit({
         if (!busy) onClose()
       }}
     >
-      <form onSubmit={save} className="space-y-5">
+      <form noValidate onSubmit={save} className="space-y-5">
         <fieldset disabled={busy} className="space-y-5">
           <label className="block">
             Nome
@@ -218,6 +227,7 @@ function ProductOwnerEdit({
           </label>
           <ImageDropzone
             label="Fotos de avaliação"
+            required
             files={avaliacao}
             max={5}
             allowedTypes={['image/jpeg', 'image/png', 'image/webp']}
@@ -225,6 +235,7 @@ function ProductOwnerEdit({
           />
           <ImageDropzone
             label="Fotos de divulgação"
+            required
             files={divulgacao}
             max={5}
             allowedTypes={['image/jpeg', 'image/png', 'image/webp']}

@@ -54,7 +54,7 @@ function BackofficeShell() {
 
   function logout() {
     removeAuthToken()
-    navigate('/backoffice/login')
+    navigate('/minha-conta/login')
   }
 
   return (
