@@ -69,7 +69,13 @@ export function ProducerProfile({ producer }: ProducerProfileProps) {
             <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-900">
               {producer.municipio}
             </span>
-            <div className="ml-auto inline-flex h-16 min-w-[8.5rem] max-w-[11rem] items-center justify-center overflow-hidden rounded-md bg-slate-900 px-2">
+            <div
+              className={`ml-auto inline-flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md sm:h-20 sm:w-20 ${
+                producer.logo
+                  ? 'border border-border-soft bg-white'
+                  : 'bg-foreground px-1.5'
+              }`}
+            >
               <img
                 src={
                   producer.logo
@@ -80,11 +86,15 @@ export function ProducerProfile({ producer }: ProducerProfileProps) {
                     : logoPlaceholder
                 }
                 alt={producer.logo ? `Logo de ${producer.nome}` : ''}
-                width={140}
-                height={56}
+                width={80}
+                height={80}
                 loading="lazy"
                 decoding="async"
-                className="max-h-14 w-full object-contain"
+                className={`h-full w-full ${
+                  producer.logo
+                    ? 'object-cover object-center'
+                    : 'object-contain'
+                }`}
               />
             </div>
           </div>

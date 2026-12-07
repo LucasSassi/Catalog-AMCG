@@ -229,7 +229,13 @@ export function ProductDetailPage() {
                 aria-label={`Ver informações do produtor ${product.produtor.nome}`}
                 className="flex items-center gap-3.5 rounded-2xl border-[1.5px] border-border-soft p-2.5 transition hover:border-primary sm:gap-4 sm:p-3"
               >
-                <span className="flex h-19 w-23 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-foreground px-1.5 sm:h-24 sm:w-30">
+                <span
+                  className={`flex h-19 w-19 shrink-0 items-center justify-center overflow-hidden rounded-xl sm:h-24 sm:w-24 ${
+                    producerLogoUrl
+                      ? 'border border-border-soft bg-white'
+                      : 'bg-foreground px-1.5'
+                  }`}
+                >
                   <img
                     src={
                       producerLogoUrl
@@ -240,11 +246,15 @@ export function ProductDetailPage() {
                         : logoPlaceholder
                     }
                     alt=""
-                    width={120}
+                    width={96}
                     height={96}
                     loading="lazy"
                     decoding="async"
-                    className="h-full w-full object-contain"
+                    className={`h-full w-full ${
+                      producerLogoUrl
+                        ? 'object-cover object-center'
+                        : 'object-contain'
+                    }`}
                   />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:gap-1">
