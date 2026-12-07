@@ -9,6 +9,7 @@ interface InscriptionFileInputProps {
   hint?: string
   /** Exige um arquivo ao enviar o formulário (ver form-validation). */
   required?: boolean
+  attached?: boolean
 }
 
 export function InscriptionFileInput({
@@ -19,6 +20,7 @@ export function InscriptionFileInput({
   emptyLabel = 'Nenhum anexo inserido',
   hint,
   required = false,
+  attached = true,
 }: InscriptionFileInputProps) {
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -29,7 +31,11 @@ export function InscriptionFileInput({
     <div className="relative" data-file-input>
       <button
         type="button"
-        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-b-md border border-t-0 border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-500"
+        className={`flex min-h-11 w-full items-center justify-between gap-2 bg-white text-left text-sm text-slate-500 ${
+          attached
+            ? 'rounded-b-md border border-t-0 border-slate-300 px-3 py-2'
+            : 'mt-1 rounded border p-3'
+        }`}
         onClick={() => inputRef.current?.click()}
       >
         <span className="truncate">{label}</span>

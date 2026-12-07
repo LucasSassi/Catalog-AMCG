@@ -1,19 +1,30 @@
 import { Link, useParams } from 'react-router-dom'
+import { useSiteMode } from '../../features/configuracao/hooks/useSiteMode'
 import { SimilarProductsCarousel } from '../../features/produto/components/SimilarProductsCarousel'
 import { useProducerProducts } from '../../features/produto/hooks/useProducerProducts'
 import { ProducerProfile } from '../../features/produtor/components/ProducerProfile'
 import { useCatalogProducer } from '../../features/produtor/hooks/useCatalogProducer'
+import { CatalogEmptyState } from '../../shared/components/CatalogEmptyState'
 import { Feedback } from '../../shared/components/Feedback'
 
 export function ProducerDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { producer, isLoading, error } = useCatalogProducer(id)
   const produtos = useProducerProducts(producer?.id)
+  const siteMode = useSiteMode()
 
-  if (isLoading) {
+  if (isLoading || siteMode.isLoading) {
     return (
       <main className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8">
         <Feedback title="Carregando produtor..." />
+      </main>
+    )
+  }
+
+  if (siteMode.isInscriptionPeriod) {
+    return (
+      <main className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8">
+        <CatalogEmptyState />
       </main>
     )
   }

@@ -13,6 +13,7 @@ import {
   MAX_DESTAQUES,
   MAX_FOTOS,
   MAX_DESCRICAO_BREVE_LENGTH,
+  MAX_PREMIACOES,
   MAX_REGISTROS,
   MIN_FOTOS,
   MIN_REGISTROS,
@@ -50,10 +51,10 @@ import type {
 } from "../entity/produto.entity";
 import type { Produtor } from "../../produtor/entity/produtor.entity";
 
-const CATALOG_DEFAULT_PAGE_SIZE = 12;
+export const CATALOG_DEFAULT_PAGE_SIZE = 12;
 const CATALOG_MAX_PAGE_SIZE = 20;
 const SIMILARES_QUANTIDADE = 3;
-const DO_PRODUTOR_DEFAULT_PAGE_SIZE = 3;
+export const DO_PRODUTOR_DEFAULT_PAGE_SIZE = 3;
 const DO_PRODUTOR_MAX_PAGE_SIZE = 10;
 const MUNICIPIOS_CACHE_TTL_MS = 5 * 60 * 1000;
 const RESUMO_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -555,7 +556,7 @@ export class ProdutoService implements IProdutoService {
       data.observacoes = this.normalizeObservacoes(input.observacoes) ?? null;
     }
 
-    const campos = ["nome", "descricaoBreve", "descricao", "valorCentavos", "fotosAvaliacao", "fotosDivulgacao"] as const;
+    const campos = ["nome", "descricaoBreve", "descricao", "valorCentavos", "fotosAvaliacao", "fotosDivulgacao", "premiacoes"] as const;
     const alterados = campos.filter((campo) => data[campo] !== undefined && JSON.stringify(data[campo]) !== JSON.stringify(atual[campo]));
     if (input.revisao !== undefined && input.revisao !== (atual.revisao ?? 0)) {
       throw new ConflictError("Produto alterado. Atualize a página antes de continuar");
@@ -911,10 +912,12 @@ export class ProdutoService implements IProdutoService {
       throw new ValidationError("Registros inválidos");
     }
 
-    if (registros.length < MIN_REGISTROS || registros.length > MAX_REGISTROS) {
-      throw new ValidationError(
-        `Registros devem ter entre ${MIN_REGISTROS} e ${MAX_REGISTROS} itens`,
-      );
+    if (MIN_REGISTROS > 0 && registros.length < MIN_REGISTROS) {
+      throw new ValidationError(`Mínimo de ${MIN_REGISTROS} registros`);
+    }
+
+    if (registros.length > MAX_REGISTROS) {
+      throw new ValidationError(`Máximo de ${MAX_REGISTROS} registros`);
     }
 
     return registros.map((registro) => this.normalizeRegistro(registro));
@@ -988,6 +991,10 @@ export class ProdutoService implements IProdutoService {
   ): Premiacao[] {
     if (!Array.isArray(premiacoes)) {
       throw new ValidationError("Premiações inválidas");
+    }
+
+    if (premiacoes.length > MAX_PREMIACOES) {
+      throw new ValidationError(`Máximo de ${MAX_PREMIACOES} premiações`);
     }
 
     return premiacoes.map((premiacao) =>

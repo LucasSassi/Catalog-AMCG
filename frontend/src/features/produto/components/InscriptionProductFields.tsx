@@ -12,6 +12,7 @@ import {
 import { ImageDropzone } from '../../produtor/components/ImageDropzone'
 import { InscriptionFileInput } from '../../produtor/components/InscriptionFileInput'
 import {
+  AWARD_ACCEPT,
   IMAGE_CONTENT_TYPES,
   YES_NO_OPTIONS,
 } from '../../produtor/constants'
@@ -63,7 +64,32 @@ export function InscriptionProductFields({
     update('descricaoBreve', value)
   }
 
+  function handleSeloArte(value: YesNoOption | '') {
+    onChange({
+      ...product,
+      seloArte: value,
+      numeroRegistro: value === 'Sim' ? product.numeroRegistro : '',
+    })
+  }
+
+  function handlePremiado(value: YesNoOption | '') {
+    if (value === 'Sim') {
+      update('premiado', value)
+      return
+    }
+
+    onChange({
+      ...product,
+      premiado: value,
+      premiacaoNome: '',
+      premiacaoAno: '',
+      premiacaoDescricao: '',
+      comprovantePremiacao: undefined,
+    })
+  }
+
   const comprovanteRequired = product.premiado === 'Sim'
+  const anoAtual = new Date().getFullYear()
 
   return (
     <div className="space-y-4">
@@ -124,7 +150,7 @@ export function InscriptionProductFields({
             required
             value={product.seloArte}
             onChange={(event) =>
-              update('seloArte', event.target.value as YesNoOption | '')
+              handleSeloArte(event.target.value as YesNoOption | '')
             }
             className={inscriptionControlClassName}
           >
@@ -137,16 +163,18 @@ export function InscriptionProductFields({
           </select>
         </InscriptionField>
 
-        <InscriptionField label="Número do Registro" required>
-          <input
-            required
-            type="text"
-            value={product.numeroRegistro}
-            onChange={(event) => update('numeroRegistro', event.target.value)}
-            className={inscriptionControlClassName}
-            placeholder="Nº registro"
-          />
-        </InscriptionField>
+        {product.seloArte === 'Sim' ? (
+          <InscriptionField label="Número do Registro" required>
+            <input
+              required
+              type="text"
+              value={product.numeroRegistro}
+              onChange={(event) => update('numeroRegistro', event.target.value)}
+              className={inscriptionControlClassName}
+              placeholder="Nº registro"
+            />
+          </InscriptionField>
+        ) : null}
       </div>
 
       <InscriptionField label="Descrição Completa" required>
@@ -165,7 +193,7 @@ export function InscriptionProductFields({
             required
             value={product.premiado}
             onChange={(event) =>
-              update('premiado', event.target.value as YesNoOption | '')
+              handlePremiado(event.target.value as YesNoOption | '')
             }
             className={inscriptionControlClassName}
           >
@@ -178,18 +206,64 @@ export function InscriptionProductFields({
           </select>
         </InscriptionField>
 
-        <InscriptionField
-          label="Comprovações de Premiações (pdf, jpg)"
-          required={comprovanteRequired}
-        >
-          <InscriptionFileInput
-            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-            fileNames={fileNames(product.comprovantePremiacao)}
-            onChange={onPickComprovante}
-            required={comprovanteRequired}
+        {comprovanteRequired ? (
+          <InscriptionField
+            label="Comprovações de Premiações (pdf, jpg)"
+            required
+          >
+            <InscriptionFileInput
+              accept={AWARD_ACCEPT}
+              fileNames={fileNames(product.comprovantePremiacao)}
+              onChange={onPickComprovante}
+              required
+            />
+          </InscriptionField>
+        ) : null}
+
+        {comprovanteRequired ? (
+          <InscriptionField label="Nome da premiação" required>
+            <input
+              required
+              type="text"
+              value={product.premiacaoNome}
+              onChange={(event) => update('premiacaoNome', event.target.value)}
+              className={inscriptionControlClassName}
+              placeholder="Ex.: Prêmio Queijos do Paraná"
+            />
+          </InscriptionField>
+        ) : null}
+
+        {comprovanteRequired ? (
+          <InscriptionField label="Ano da premiação" required>
+            <input
+              required
+              type="number"
+              min={1900}
+              max={anoAtual}
+              step={1}
+              value={product.premiacaoAno}
+              onChange={(event) => update('premiacaoAno', event.target.value)}
+              className={inscriptionControlClassName}
+              placeholder={String(anoAtual)}
+            />
+          </InscriptionField>
+        ) : null}
+      </div>
+
+      {comprovanteRequired ? (
+        <InscriptionField label="Descrição da premiação" required>
+          <textarea
+            required
+            rows={2}
+            value={product.premiacaoDescricao}
+            onChange={(event) =>
+              update('premiacaoDescricao', event.target.value)
+            }
+            className={inscriptionControlClassName}
+            placeholder="Ex.: Medalha de ouro na categoria mel silvestre"
           />
         </InscriptionField>
-      </div>
+      ) : null}
 
       <div className="grid gap-6 md:grid-cols-2">
         <ImageDropzone

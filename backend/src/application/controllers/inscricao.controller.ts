@@ -10,9 +10,9 @@ import {
   CATEGORIA_PRODUTO,
   MAX_DESCRICAO_BREVE_LENGTH,
   MAX_FOTOS as MAX_FOTOS_PRODUTO,
+  MAX_PREMIACOES,
   MAX_REGISTROS,
   MIN_FOTOS as MIN_FOTOS_PRODUTO,
-  MIN_REGISTROS,
   REGISTRO_PRODUTO_TIPO,
   UNIDADE_MEDIDA,
 } from "../../domain/produto/entity/produto.constants";
@@ -173,7 +173,7 @@ const premiacaoSchema = z.object({
   comprovante: arquivoSchema,
 });
 
-const produtoSchema = z.object({
+export const produtoSchema = z.object({
   nome: z.string().trim().min(1, "Nome do produto é obrigatório"),
   descricaoBreve: z
     .string()
@@ -188,8 +188,8 @@ const produtoSchema = z.object({
   unidadeMedida: z.enum(UNIDADE_MEDIDA),
   registros: z
     .array(registroProdutoSchema)
-    .min(MIN_REGISTROS, `Ao menos ${MIN_REGISTROS} registro é obrigatório`)
-    .max(MAX_REGISTROS, `Máximo de ${MAX_REGISTROS} registros`),
+    .max(MAX_REGISTROS, `Máximo de ${MAX_REGISTROS} registros`)
+    .default([]),
   fotosAvaliacao: z
     .array(arquivoSchema)
     .min(
@@ -210,7 +210,9 @@ const produtoSchema = z.object({
       MAX_FOTOS_PRODUTO,
       `Máximo de ${MAX_FOTOS_PRODUTO} fotos de divulgação`,
     ),
-  premiacoes: z.array(premiacaoSchema),
+  premiacoes: z
+    .array(premiacaoSchema)
+    .max(MAX_PREMIACOES, `Máximo de ${MAX_PREMIACOES} premiações`),
   valorCentavos: z
     .number({ error: "Valor deve ser um número inteiro em centavos" })
     .int("Valor deve ser um número inteiro em centavos")

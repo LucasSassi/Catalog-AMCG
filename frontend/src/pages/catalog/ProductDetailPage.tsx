@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useSiteMode } from '../../features/configuracao/hooks/useSiteMode'
 import { AwardSeal } from '../../features/produto/components/AwardSeal'
 import { SealBadge } from '../../features/produto/components/SealBadge'
 import { SimilarProductsCarousel } from '../../features/produto/components/SimilarProductsCarousel'
@@ -13,6 +14,7 @@ import { useProducerProducts } from '../../features/produto/hooks/useProducerPro
 import { useSimilarProducts } from '../../features/produto/hooks/useSimilarProducts'
 import { buildProductWhatsAppUrl } from '../../features/produto/lib/whatsapp'
 import logoPlaceholder from '../../shared/assets/logo-catalogo-campos-gerais.webp'
+import { CatalogEmptyState } from '../../shared/components/CatalogEmptyState'
 import { Feedback } from '../../shared/components/Feedback'
 import { WhatsAppIcon } from '../../shared/components/WhatsAppIcon'
 import {
@@ -30,6 +32,7 @@ export function ProductDetailPage() {
   const { product, isLoading, error } = useCatalogProduct(id)
   const similares = useSimilarProducts(product?.id)
   const doProdutor = useProducerProducts(product?.produtor.id, product?.id)
+  const siteMode = useSiteMode()
   const [photoSelection, setPhotoSelection] = useState({
     productId: product?.id,
     index: 0,
@@ -37,10 +40,18 @@ export function ProductDetailPage() {
   const selectedPhotoIndex =
     photoSelection.productId === product?.id ? photoSelection.index : 0
 
-  if (isLoading) {
+  if (isLoading || siteMode.isLoading) {
     return (
       <main className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <Feedback title="Carregando produto..." />
+      </main>
+    )
+  }
+
+  if (siteMode.isInscriptionPeriod) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <CatalogEmptyState />
       </main>
     )
   }

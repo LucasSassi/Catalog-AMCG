@@ -5,6 +5,8 @@ import type {
   CreateProducerInput,
   InscriptionFormState,
   InscriptionProductDraft,
+  InscriptionRegistrationDraft,
+  ProducerRegistration,
   ProducerSocialNetwork,
 } from '../types'
 import { parseDocumentNumber } from './parse-document'
@@ -35,14 +37,6 @@ function buildProducerPayload(
     )
   }
 
-  if (!form.tipoRegistro) {
-    throw new Error('Tipo de registro é obrigatório.')
-  }
-
-  if (form.tipoRegistro === 'Outro' && !form.tipoRegistroOutro.trim()) {
-    throw new Error('Informe qual é o tipo de registro no campo "Outro".')
-  }
-
   if (!form.informarEnderecoNoSite) {
     throw new Error('Informe se deseja exibir o endereço no site.')
   }
@@ -53,15 +47,7 @@ function buildProducerPayload(
     nomeEmpresa: form.nomeEmpresa.trim(),
     municipioId: municipio,
     documento: documento ?? parseDocumentNumber(form.documentoNumero),
-    registros: [
-      {
-        tipo: form.tipoRegistro,
-        ...(form.tipoRegistro === 'Outro'
-          ? { tipoOutros: form.tipoRegistroOutro.trim() }
-          : {}),
-        numero: form.numeroRegistro.trim(),
-      },
-    ],
+    registros: buildProducerRegistrations(form.registros),
     contato: {
       telefone: phoneToE164(form.telefone),
       email: form.email.trim(),
@@ -82,7 +68,44 @@ function buildProducerPayload(
   }
 }
 
-function buildProductPayload(
+function buildProducerRegistrations(
+  registros: InscriptionRegistrationDraft[],
+): ProducerRegistration[] {
+  if (registros.length === 0) {
+    throw new Error('Ao menos um registro do produtor é obrigatório.')
+  }
+
+  const result = registros.map((registro): ProducerRegistration => {
+    if (!registro.tipo) {
+      throw new Error('Tipo de registro é obrigatório.')
+    }
+
+    const numero = registro.numero.trim()
+    if (!numero) {
+      throw new Error('Número do registro é obrigatório.')
+    }
+
+    if (registro.tipo === 'Outro') {
+      const tipoOutros = registro.tipoOutros.trim()
+      if (!tipoOutros) {
+        throw new Error('Informe qual é o registro no campo "Qual registro?".')
+      }
+
+      return { tipo: registro.tipo, tipoOutros, numero }
+    }
+
+    return { tipo: registro.tipo, numero }
+  })
+
+  const numeros = result.map((registro) => registro.numero)
+  if (new Set(numeros).size !== numeros.length) {
+    throw new Error('O mesmo número de registro foi informado mais de uma vez.')
+  }
+
+  return result
+}
+
+export function buildProductPayload(
   product: InscriptionProductDraft,
 ): Omit<CreateProductInput, 'produtorId'> {
   if (product.fotosAvaliacao.length === 0) {
@@ -100,33 +123,56 @@ function buildProductPayload(
     throw new Error('Comprovação de premiação é obrigatória quando premiado.')
   }
 
+  const premiacaoNome = product.premiacaoNome.trim()
+  const premiacaoDescricao = product.premiacaoDescricao.trim()
+  const premiacaoAno = Number(product.premiacaoAno)
+
+  if (isPremiado && !premiacaoNome) {
+    throw new Error('Nome da premiação é obrigatório quando premiado.')
+  }
+
+  if (isPremiado && !premiacaoDescricao) {
+    throw new Error('Descrição da premiação é obrigatória quando premiado.')
+  }
+
+  if (
+    isPremiado &&
+    (!product.premiacaoAno.trim() ||
+      !Number.isInteger(premiacaoAno) ||
+      premiacaoAno < 1900 ||
+      premiacaoAno > new Date().getFullYear())
+  ) {
+    throw new Error(
+      'Ano da premiação deve ser um ano válido entre 1900 e o ano atual.',
+    )
+  }
+
+  const numeroRegistro = product.numeroRegistro.trim()
+
+  if (hasSeloArte && !numeroRegistro) {
+    throw new Error(
+      'Número do registro é obrigatório para produto com Selo Arte.',
+    )
+  }
+
   return {
     nome: product.nome.trim(),
     descricaoBreve: product.descricaoBreve.trim(),
     descricao: product.descricaoCompleta.trim(),
     categoria: product.categoria,
     unidadeMedida: 'UNIDADE',
-    registros: [
-      hasSeloArte
-        ? {
-            tipo: 'SELO ARTE',
-            numero: product.numeroRegistro.trim(),
-          }
-        : {
-            tipo: 'Outro',
-            tipoOutros: 'Sem selo arte',
-            numero: product.numeroRegistro.trim(),
-          },
-    ],
+    registros: hasSeloArte
+      ? [{ tipo: 'SELO ARTE', numero: numeroRegistro }]
+      : [],
     fotosAvaliacao: product.fotosAvaliacao,
     fotosDivulgacao: product.fotosDivulgacao,
     premiacoes:
       isPremiado && product.comprovantePremiacao
         ? [
             {
-              nome: 'Premiação',
-              descricao: 'Produto premiado',
-              ano: new Date().getFullYear(),
+              nome: premiacaoNome,
+              descricao: premiacaoDescricao,
+              ano: premiacaoAno,
               comprovante: product.comprovantePremiacao,
             },
           ]

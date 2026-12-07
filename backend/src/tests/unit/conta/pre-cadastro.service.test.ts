@@ -46,8 +46,15 @@ beforeEach(() => {
   jest
     .spyOn(UsuarioModel, "findById")
     .mockResolvedValue({ id: userId } as never);
+  jest.spyOn(UsuarioModel, "exists").mockResolvedValue(null as never);
 });
 afterEach(() => jest.restoreAllMocks());
+
+function produtorEmOutraConta() {
+  return jest
+    .spyOn(UsuarioModel, "exists")
+    .mockResolvedValue({ _id: "507f1f77bcf86cd7994390ff" } as never);
+}
 
 function searchResult(items: unknown[]) {
   return jest
@@ -355,6 +362,23 @@ describe("Quando consultar um pré-cadastro pelo documento", () => {
     );
   });
 
+  it("Deve recusar pré-cadastro já vinculado a outra conta sem enviar e-mail", async () => {
+    searchResult([producer]);
+    const outraConta = produtorEmOutraConta();
+    await expect(
+      service.consultar(userId, producer.documento),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining("já está vinculado a outra conta"),
+    });
+    expect(outraConta).toHaveBeenCalledWith({
+      produtorId: producerId,
+      _id: { $ne: userId },
+    });
+    expect(emailSender.enviados).toHaveLength(0);
+    expect(codigos.items.size).toBe(0);
+  });
+
   it("Deve recusar consulta de conta que já tem vínculo", async () => {
     jest
       .spyOn(UsuarioModel, "findById")
@@ -496,6 +520,19 @@ describe("Quando verificar o código enviado por e-mail", () => {
     ).rejects.toThrow("expirado");
   });
 
+  it("Deve recusar liberar os dados se o pré-cadastro foi vinculado a outra conta", async () => {
+    searchResult([producer]);
+    jest.spyOn(ProdutorModel, "findById").mockResolvedValue(producer as never);
+    const consulta = await service.consultar(userId, producer.documento);
+    produtorEmOutraConta();
+    await expect(
+      service.verificar(userId, {
+        verificacaoId: consulta.encontrado ? consulta.verificacaoId : "",
+        codigo: CODIGO,
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
   it("Deve validar o formato do código", async () => {
     await expect(
       service.verificar(userId, { verificacaoId: "x", codigo: "12ab" }),
@@ -604,6 +641,34 @@ describe("Quando confirmar o vínculo com o pré-cadastro", () => {
     await expect(
       service.confirmar(userId, liberado.confirmacaoToken),
     ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("Deve recusar confirmar pré-cadastro vinculado a outra conta", async () => {
+    const liberado = await consultarEVerificar();
+    produtorEmOutraConta();
+    const write = jest.spyOn(UsuarioModel, "findOneAndUpdate");
+    await expect(
+      service.confirmar(userId, liberado.confirmacaoToken),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining("já está vinculado a outra conta"),
+    });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("Deve converter chave duplicada do vínculo em conflito claro", async () => {
+    const liberado = await consultarEVerificar();
+    jest
+      .spyOn(UsuarioModel, "findOneAndUpdate")
+      .mockRejectedValue(
+        Object.assign(new Error("E11000 duplicate key"), { code: 11000 }),
+      );
+    await expect(
+      service.confirmar(userId, liberado.confirmacaoToken),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining("já está vinculado a outra conta"),
+    });
   });
 
   it("Deve reconhecer pré-cadastro legado sem data de atualização", async () => {

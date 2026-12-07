@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { apiRequest } from '../shared/api/client'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { SiteModeSwitch } from '../features/configuracao/components/SiteModeSwitch'
+import { useSiteMode } from '../features/configuracao/hooks/useSiteMode'
 import { useReviewProducts } from '../features/produto/hooks/useReviewProducts'
 import { useReviewProducers } from '../features/produtor/hooks/useReviewProducers'
 import { getAuthTokenEmail, removeAuthToken } from '../shared/api/auth-token'
@@ -23,6 +25,7 @@ function BackofficeShell() {
   const producers = useReviewProducers('TODOS')
   const products = useReviewProducts('TODOS')
   const actions = useBackofficeActions(producers, products)
+  const siteMode = useSiteMode()
   const context: BackofficeData = { producers, products, actions }
 
   const [pendingProducers, setPendingProducers] = useState(0)
@@ -134,6 +137,16 @@ function BackofficeShell() {
           </a>
         </nav>
 
+        <section aria-labelledby="modo-do-site-titulo" className="flex flex-col">
+          <h2
+            id="modo-do-site-titulo"
+            className="px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
+          >
+            Modo do site
+          </h2>
+          <SiteModeSwitch siteMode={siteMode} />
+        </section>
+
         <p className="mt-auto px-3 text-xs leading-5 text-muted">
           Dica: tecle <strong className="text-white">?</strong> para ver os
           atalhos.
@@ -193,6 +206,19 @@ function BackofficeShell() {
           Sair
         </button>
       </header>
+
+      <section
+        aria-labelledby="modo-do-site-titulo-mobile"
+        className="flex flex-col gap-1 border-t border-white/10 bg-foreground px-1 pb-3 pt-2.5 text-white lg:hidden"
+      >
+        <h2
+          id="modo-do-site-titulo-mobile"
+          className="px-3 text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
+        >
+          Modo do site
+        </h2>
+        <SiteModeSwitch siteMode={siteMode} />
+      </section>
 
       <div id="conteudo" className="min-w-0 flex-1 pb-20 lg:pb-0">
         <Outlet context={context} />

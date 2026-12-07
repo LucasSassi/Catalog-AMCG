@@ -92,7 +92,7 @@ export function ProducerProfile({ producer }: ProducerProfileProps) {
           <dl className="mt-4 space-y-3 text-sm">
             <ContactRow label={endereco ? 'Endereço' : 'Município'}>
               <span
-                className="min-w-0 flex-1 truncate text-slate-800"
+                className="min-w-0 flex-1 break-words text-slate-800"
                 title={addressLabel}
               >
                 {addressLabel}
@@ -217,11 +217,11 @@ function ContactRow({
   children: ReactNode
 }) {
   return (
-    <div className="grid gap-1.5 sm:grid-cols-[7.5rem_1fr] sm:items-center">
+    <div className="grid gap-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-center">
       <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
         {label}
       </dt>
-      <dd className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+      <dd className="flex min-h-10 min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
         {children}
       </dd>
     </div>

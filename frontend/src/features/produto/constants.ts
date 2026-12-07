@@ -106,6 +106,8 @@ export const MIN_PRODUCT_PHOTOS = 1
 
 export const MAX_PRODUCT_DESTAQUES = 3
 
+export const MAX_AWARDS = 5
+
 export const PRODUCT_REJECTION_REASONS = [
   {
     id: 'fotos',

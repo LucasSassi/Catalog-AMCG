@@ -169,6 +169,48 @@ describe("Quando usar o InscricaoController (integration)", () => {
     });
   });
 
+  it("Deve criar produto sem registros quando não houver Selo Arte", async () => {
+    const payload = buildInscricaoPayload();
+    const response = await request(app)
+      .post("/api/inscricoes")
+      .set("Authorization", authHeader())
+      .send({ ...payload, produtos: [{ ...payload.produtos[0], registros: [] }] });
+
+    expect(response.status).toBe(201);
+    expect(response.body.produtos).toHaveLength(1);
+    expect(response.body.produtos[0].registros).toEqual([]);
+    const produtos = await produtoRepository.list();
+    expect(produtos).toHaveLength(1);
+    expect(produtos[0].registros).toEqual([]);
+  });
+
+  it.each([
+    {
+      caso: "registro de produto com número vazio",
+      registros: [{ tipo: "SELO ARTE", numero: " " }],
+    },
+    {
+      caso: "registro de produto Outro sem tipoOutros",
+      registros: [{ tipo: "Outro", numero: "REG-OUTRO" }],
+    },
+    {
+      caso: "mais de 5 registros de produto",
+      registros: Array.from({ length: 6 }, (_, indice) => ({
+        tipo: "SELO ARTE",
+        numero: `REG-EXCESSO-${indice}`,
+      })),
+    },
+  ])("Deve retornar 400 para $caso", async ({ registros }) => {
+    const payload = buildInscricaoPayload();
+    const response = await request(app)
+      .post("/api/inscricoes")
+      .set("Authorization", authHeader())
+      .send({ ...payload, produtos: [{ ...payload.produtos[0], registros }] });
+
+    expect(response.status).toBe(400);
+    expect(await produtorRepository.list()).toHaveLength(0);
+  });
+
   it("Deve reverter produtor quando um produto da inscrição falhar", async () => {
     await produtoRepository.create({
       ...buildInscricaoPayload().produtos[0],

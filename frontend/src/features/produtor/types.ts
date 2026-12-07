@@ -166,11 +166,21 @@ export interface InscriptionProductDraft {
   numeroRegistro: string
   descricaoCompleta: string
   premiado: YesNoOption | ''
+  premiacaoNome: string
+  premiacaoAno: string
+  premiacaoDescricao: string
   comprovantePremiacao?: ProducerFile
   fotosAvaliacao: ProducerFile[]
   fotosDivulgacao: ProducerFile[]
   valorReais: string
   outrasInformacoes: string
+}
+
+export interface InscriptionRegistrationDraft {
+  id: string
+  tipo: ProducerRegistrationType | ''
+  tipoOutros: string
+  numero: string
 }
 
 export interface InscriptionFormState {
@@ -179,9 +189,7 @@ export interface InscriptionFormState {
   fotosDivulgacao: ProducerFile[]
   nomeEmpresa: string
   documentoNumero: string
-  tipoRegistro: ProducerRegistrationType | ''
-  tipoRegistroOutro: string
-  numeroRegistro: string
+  registros: InscriptionRegistrationDraft[]
   cep: string
   endereco: string
   informarEnderecoNoSite: YesNoOption | ''

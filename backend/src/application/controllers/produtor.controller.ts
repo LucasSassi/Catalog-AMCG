@@ -6,7 +6,11 @@ import {
 } from "express";
 import { isValidObjectId } from "mongoose";
 import { z } from "zod";
-import { ValidationError } from "../../domain/common/errors/app-error";
+import {
+  NotFoundError,
+  ValidationError,
+} from "../../domain/common/errors/app-error";
+import type { IConfiguracaoService } from "../../domain/configuracao/entity/interfaces/configuracao.service.interface";
 import {
   STATUS_PRODUTOR,
   listUfsBrasil,
@@ -24,6 +28,7 @@ import {
   produtorEditableFields,
 } from "./produtor.schemas";
 import type { IProdutorService } from "../../domain/produtor/entity/interfaces/produtor.service.interface";
+import { CATALOG_DEFAULT_PAGE_SIZE } from "../../domain/produtor/service/produtor.service";
 import {
   type AuthenticatedRequest,
   createRequireAdmin,
@@ -126,6 +131,7 @@ function getRouteId(request: Request): string {
 
 export interface CreateProdutorControllerOptions {
   produtorService: IProdutorService;
+  configuracaoService: IConfiguracaoService;
   jwtSecret: string;
 }
 
@@ -133,7 +139,7 @@ export function createProdutorController(
   options: CreateProdutorControllerOptions,
 ): Router {
   const router = Router();
-  const { produtorService, jwtSecret } = options;
+  const { produtorService, configuracaoService, jwtSecret } = options;
   const requireAdmin = createRequireAdmin(jwtSecret);
 
   router.get(
@@ -141,6 +147,15 @@ export function createProdutorController(
     async (request: Request, response: Response, next: NextFunction) => {
       try {
         const filtros = parseOrThrow(catalogQuerySchema, request.query);
+        if (!(await configuracaoService.catalogoAberto())) {
+          response.status(200).json({
+            produtores: [],
+            pageSize: filtros.pageSize ?? CATALOG_DEFAULT_PAGE_SIZE,
+            nextLastItemId: null,
+            hasNext: false,
+          });
+          return;
+        }
         const catalogo = await produtorService.listCatalog(filtros);
         response.status(200).json(catalogo);
       } catch (error) {
@@ -153,6 +168,10 @@ export function createProdutorController(
     "/catalogo/destaques",
     async (_request: Request, response: Response, next: NextFunction) => {
       try {
+        if (!(await configuracaoService.catalogoAberto())) {
+          response.status(200).json({ produtores: [] });
+          return;
+        }
         const destaques = await produtorService.listDestaques();
         response.status(200).json(destaques);
       } catch (error) {
@@ -165,6 +184,9 @@ export function createProdutorController(
     "/catalogo/:id",
     async (request: Request, response: Response, next: NextFunction) => {
       try {
+        if (!(await configuracaoService.catalogoAberto())) {
+          throw new NotFoundError("Produtor não encontrado");
+        }
         const produtor = await produtorService.getCatalogById(
           getRouteId(request),
         );

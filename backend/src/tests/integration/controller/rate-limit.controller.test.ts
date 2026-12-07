@@ -11,6 +11,7 @@ import { UsuarioService } from "../../../domain/usuario/service/usuario.service"
 import { InMemoryProdutorRepository } from "../../mocks/produtor.repository.mock";
 import { InMemoryProdutoRepository } from "../../mocks/produto.repository.mock";
 import { InMemoryUsuarioRepository } from "../../mocks/usuario.repository.mock";
+import { criarConfiguracaoServiceEmMemoria } from "../../mocks/configuracao.repository.mock";
 
 const JWT_SECRET = "test-secret";
 
@@ -21,6 +22,7 @@ function createTestApp(overrides: Partial<CreateAppOptions> = {}) {
 
   return createApp({
     jwtSecret: JWT_SECRET,
+    configuracaoService: criarConfiguracaoServiceEmMemoria(),
     usuarioService: new UsuarioService({
       readRepository: usuarioRepository,
       writeRepository: usuarioRepository,

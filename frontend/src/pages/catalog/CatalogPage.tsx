@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useCatalogBanners } from '../../features/banner/hooks/useCatalogBanners'
+import { useSiteMode } from '../../features/configuracao/hooks/useSiteMode'
 import { CatalogFilterBar } from '../../features/produto/components/CatalogFilterBar'
 import { CatalogPagination } from '../../features/produto/components/CatalogPagination'
 import { FeaturedProductsStrip } from '../../features/produto/components/FeaturedProductsStrip'
@@ -155,6 +156,7 @@ const whyBuyItems: WhyBuyItem[] = [
 
 export function CatalogPage() {
   const catalogBanners = useCatalogBanners()
+  const { isInscriptionPeriod } = useSiteMode()
   const [filters, setFilters] =
     useState<CatalogFiltersValue>(initialFilters)
   const [cursorStack, setCursorStack] = useState<Array<string | null>>([null])
@@ -254,6 +256,7 @@ export function CatalogPage() {
     products.length === 0 &&
     cursorStack.length === 1 &&
     activeFilterChips.length === 0
+  const showEnrollmentNotice = isInscriptionPeriod || isCatalogEmpty
 
   const summary = catalogSummary.summary
   const visibleWhyBuyItems = whyBuyItems.flatMap((item) => {
@@ -262,7 +265,7 @@ export function CatalogPage() {
     }
 
     if (
-      isCatalogEmpty ||
+      showEnrollmentNotice ||
       catalogSummary.isLoading ||
       catalogSummary.error ||
       !summary ||
@@ -327,7 +330,7 @@ export function CatalogPage() {
         </div>
       </section>
 
-      {highlightTabs.length > 0 ? (
+      {highlightTabs.length > 0 && !isInscriptionPeriod ? (
         <section className="border-b border-[#e8dfcf] bg-background-secondary pb-6 pt-5">
           <span id="produtos-destaque" className={highlightAnchorClassName} />
           <span
@@ -346,7 +349,7 @@ export function CatalogPage() {
         </section>
       ) : null}
 
-      {isCatalogEmpty ? null : (
+      {showEnrollmentNotice ? null : (
         <CatalogFilterBar
           filters={filters}
           categories={categories}
@@ -362,7 +365,7 @@ export function CatalogPage() {
         className="scroll-mt-24 px-4 pb-12 pt-6 sm:px-6 lg:scroll-mt-48 lg:px-8"
       >
         <div className="mx-auto w-full max-w-7xl">
-          {isCatalogEmpty ? (
+          {showEnrollmentNotice ? (
             <CatalogEmptyState />
           ) : (
             <>

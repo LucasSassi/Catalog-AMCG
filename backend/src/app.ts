@@ -5,6 +5,7 @@ import type { ICodigoVerificacaoRepository } from "./application/services/verifi
 import express, { type Express } from "express";
 import helmet from "helmet";
 import { createBannerController } from "./application/controllers/banner.controller";
+import { createConfiguracaoController } from "./application/controllers/configuracao.controller";
 import { createInscricaoController } from "./application/controllers/inscricao.controller";
 import { createProdutorController } from "./application/controllers/produtor.controller";
 import { createProdutoController } from "./application/controllers/produto.controller";
@@ -19,10 +20,12 @@ import {
   type RateLimitPreset,
 } from "./application/middleware/rate-limit.middleware";
 import { createBannerService } from "./configuration/factory/banner.factory";
+import { createConfiguracaoService } from "./configuration/factory/configuracao.factory";
 import { createProdutorService } from "./configuration/factory/produtor.factory";
 import { createProdutoService } from "./configuration/factory/produto.factory";
 import { createUsuarioService } from "./configuration/factory/usuario.factory";
 import type { IBannerService } from "./domain/banner/entity/interfaces/banner.service.interface";
+import type { IConfiguracaoService } from "./domain/configuracao/entity/interfaces/configuracao.service.interface";
 import type { IProdutorService } from "./domain/produtor/entity/interfaces/produtor.service.interface";
 import type { IProdutoService } from "./domain/produto/entity/interfaces/produto.service.interface";
 import type { IUsuarioService } from "./domain/usuario/entity/interfaces/usuario.service.interface";
@@ -42,6 +45,7 @@ export interface CreateAppOptions {
   produtorService?: IProdutorService;
   produtoService?: IProdutoService;
   bannerService?: IBannerService;
+  configuracaoService?: IConfiguracaoService;
   rateLimits?: CreateAppRateLimits;
   /** Envio do código de verificação do pré-cadastro (padrão: log no console). */
   emailSender?: IEmailSender;
@@ -60,6 +64,8 @@ export function createApp(options: CreateAppOptions): Express {
   const produtoService =
     options.produtoService ?? createProdutoService();
   const bannerService = options.bannerService ?? createBannerService();
+  const configuracaoService =
+    options.configuracaoService ?? createConfiguracaoService();
   const rateLimits = options.rateLimits ?? {};
   const catalogLimiter = createRateLimiter(
     rateLimits.catalog ?? CATALOG_RATE_LIMIT,
@@ -117,6 +123,7 @@ export function createApp(options: CreateAppOptions): Express {
     "/api/produtores",
     createProdutorController({
       produtorService,
+      configuracaoService,
       jwtSecret: options.jwtSecret,
     }),
   );
@@ -125,6 +132,7 @@ export function createApp(options: CreateAppOptions): Express {
     "/api/produtos",
     createProdutoController({
       produtoService,
+      configuracaoService,
       jwtSecret: options.jwtSecret,
     }),
   );
@@ -133,6 +141,14 @@ export function createApp(options: CreateAppOptions): Express {
     "/api/banners",
     createBannerController({
       bannerService,
+      jwtSecret: options.jwtSecret,
+    }),
+  );
+
+  app.use(
+    "/api/configuracao",
+    createConfiguracaoController({
+      configuracaoService,
       jwtSecret: options.jwtSecret,
     }),
   );

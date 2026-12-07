@@ -49,7 +49,7 @@ import type {
 import type { IProdutorRepositoryRead } from "../repository/produtor.repository.read";
 import type { IProdutorRepositoryWrite } from "../repository/produtor.repository.write";
 
-const CATALOG_DEFAULT_PAGE_SIZE = 12;
+export const CATALOG_DEFAULT_PAGE_SIZE = 12;
 const CATALOG_MAX_PAGE_SIZE = 24;
 
 export interface ProdutorServiceDeps {

@@ -1,15 +1,16 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { isValidObjectId } from "mongoose";
 import { z } from "zod";
-import { ValidationError } from "../../domain/common/errors/app-error";
+import { NotFoundError, ValidationError } from "../../domain/common/errors/app-error";
+import type { IConfiguracaoService } from "../../domain/configuracao/entity/interfaces/configuracao.service.interface";
 import {
   CATEGORIA_PRODUTO,
   CERTIFICACAO_CATALOGO,
   MAX_DESCRICAO_BREVE_LENGTH,
   MAX_FOTOS,
+  MAX_PREMIACOES,
   MAX_REGISTROS,
   MIN_FOTOS,
-  MIN_REGISTROS,
   REGISTRO_PRODUTO_TIPO,
   STATUS_PRODUTO,
   UNIDADE_MEDIDA,
@@ -17,6 +18,10 @@ import {
   listUnidadesMedida,
 } from "../../domain/produto/entity/produto.constants";
 import type { IProdutoService } from "../../domain/produto/entity/interfaces/produto.service.interface";
+import {
+  CATALOG_DEFAULT_PAGE_SIZE,
+  DO_PRODUTOR_DEFAULT_PAGE_SIZE,
+} from "../../domain/produto/service/produto.service";
 import { type AuthenticatedRequest, createRequireAdmin } from "../middleware/auth.middleware";
 
 const arquivoSchema = z.object({
@@ -81,8 +86,8 @@ const cadastrarSchema = z.object({
   unidadeMedida: z.enum(UNIDADE_MEDIDA),
   registros: z
     .array(registroSchema)
-    .min(MIN_REGISTROS, `Ao menos ${MIN_REGISTROS} registro é obrigatório`)
-    .max(MAX_REGISTROS, `Máximo de ${MAX_REGISTROS} registros`),
+    .max(MAX_REGISTROS, `Máximo de ${MAX_REGISTROS} registros`)
+    .default([]),
   fotosAvaliacao: z
     .array(arquivoSchema)
     .min(MIN_FOTOS, `Ao menos ${MIN_FOTOS} foto de avaliação é obrigatória`)
@@ -91,7 +96,9 @@ const cadastrarSchema = z.object({
     .array(arquivoSchema)
     .min(MIN_FOTOS, `Ao menos ${MIN_FOTOS} foto de divulgação é obrigatória`)
     .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de divulgação`),
-  premiacoes: z.array(premiacaoSchema),
+  premiacoes: z
+    .array(premiacaoSchema)
+    .max(MAX_PREMIACOES, `Máximo de ${MAX_PREMIACOES} premiações`),
   valorCentavos: valorCentavosSchema,
   observacoes: z.string().trim().optional(),
 });
@@ -111,7 +118,6 @@ const atualizarSchema = z
     unidadeMedida: z.enum(UNIDADE_MEDIDA).optional(),
     registros: z
       .array(registroSchema)
-      .min(MIN_REGISTROS, `Ao menos ${MIN_REGISTROS} registro é obrigatório`)
       .max(MAX_REGISTROS, `Máximo de ${MAX_REGISTROS} registros`)
       .optional(),
     fotosAvaliacao: z
@@ -124,7 +130,10 @@ const atualizarSchema = z
       .min(MIN_FOTOS, `Ao menos ${MIN_FOTOS} foto de divulgação é obrigatória`)
       .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de divulgação`)
       .optional(),
-    premiacoes: z.array(premiacaoSchema).optional(),
+    premiacoes: z
+      .array(premiacaoSchema)
+      .max(MAX_PREMIACOES, `Máximo de ${MAX_PREMIACOES} premiações`)
+      .optional(),
     valorCentavos: valorCentavosSchema.optional(),
     observacoes: z.string().trim().optional(),
     status: z.enum(STATUS_PRODUTO).optional(),
@@ -222,6 +231,7 @@ function getRouteId(request: Request): string {
 
 export interface CreateProdutoControllerOptions {
   produtoService: IProdutoService;
+  configuracaoService: IConfiguracaoService;
   jwtSecret: string;
 }
 
@@ -229,7 +239,7 @@ export function createProdutoController(
   options: CreateProdutoControllerOptions,
 ): Router {
   const router = Router();
-  const { produtoService, jwtSecret } = options;
+  const { produtoService, configuracaoService, jwtSecret } = options;
   const requireAdmin = createRequireAdmin(jwtSecret);
 
   router.get(
@@ -237,6 +247,18 @@ export function createProdutoController(
     async (request: Request, response: Response, next: NextFunction) => {
       try {
         const filtros = parseOrThrow(catalogQuerySchema, request.query);
+        if (!(await configuracaoService.catalogoAberto())) {
+          response.status(200).json({
+            produtos: [],
+            categorias: [],
+            municipios: [],
+            certificacoes: [],
+            pageSize: filtros.pageSize ?? CATALOG_DEFAULT_PAGE_SIZE,
+            nextLastItemId: null,
+            hasNext: false,
+          });
+          return;
+        }
         const catalogo = await produtoService.listCatalog(filtros);
         response.status(200).json(catalogo);
       } catch (error) {
@@ -249,6 +271,10 @@ export function createProdutoController(
     "/catalogo/destaques",
     async (_request: Request, response: Response, next: NextFunction) => {
       try {
+        if (!(await configuracaoService.catalogoAberto())) {
+          response.status(200).json({ produtos: [] });
+          return;
+        }
         const destaques = await produtoService.listDestaques();
         response.status(200).json(destaques);
       } catch (error) {
@@ -261,6 +287,12 @@ export function createProdutoController(
     "/catalogo/resumo",
     async (_request: Request, response: Response, next: NextFunction) => {
       try {
+        if (!(await configuracaoService.catalogoAberto())) {
+          response
+            .status(200)
+            .json({ produtos: 0, produtores: 0, municipios: 0, categorias: [] });
+          return;
+        }
         const resumo = await produtoService.getCatalogResumo();
         response.status(200).json(resumo);
       } catch (error) {
@@ -274,6 +306,10 @@ export function createProdutoController(
     async (request: Request, response: Response, next: NextFunction) => {
       try {
         const filtros = parseOrThrow(similaresQuerySchema, request.query);
+        if (!(await configuracaoService.catalogoAberto())) {
+          response.status(200).json({ produtos: [] });
+          return;
+        }
         const similares = await produtoService.listSimilares(filtros);
         response.status(200).json(similares);
       } catch (error) {
@@ -287,6 +323,15 @@ export function createProdutoController(
     async (request: Request, response: Response, next: NextFunction) => {
       try {
         const filtros = parseOrThrow(doProdutorQuerySchema, request.query);
+        if (!(await configuracaoService.catalogoAberto())) {
+          response.status(200).json({
+            produtos: [],
+            pageSize: filtros.pageSize ?? DO_PRODUTOR_DEFAULT_PAGE_SIZE,
+            nextLastItemId: null,
+            hasNext: false,
+          });
+          return;
+        }
         const produtos = await produtoService.listDoProdutor(filtros);
         response.status(200).json(produtos);
       } catch (error) {
@@ -299,6 +344,9 @@ export function createProdutoController(
     "/catalogo/:id",
     async (request: Request, response: Response, next: NextFunction) => {
       try {
+        if (!(await configuracaoService.catalogoAberto())) {
+          throw new NotFoundError("Produto não encontrado");
+        }
         const produto = await produtoService.getCatalogById(getRouteId(request));
         response.status(200).json(produto);
       } catch (error) {

@@ -207,9 +207,35 @@ describe("Quando usar o ProdutoService", () => {
       ).rejects.toMatchObject({ statusCode: 400 });
     });
 
-    it("Deve rejeitar registros vazios", async () => {
+    it("Deve aceitar produto sem registros", async () => {
+      const produto = await service.create(
+        buildInput(produtorAprovadoId, { registros: [] }),
+      );
+
+      expect(produto.registros).toEqual([]);
+      expect(produto.status).toBe("PENDENTE");
+    });
+
+    it("Deve rejeitar registro com número vazio", async () => {
       await expect(
-        service.create(buildInput(produtorAprovadoId, { registros: [] })),
+        service.create(
+          buildInput(produtorAprovadoId, {
+            registros: [{ tipo: "SELO ARTE", numero: "   " }],
+          }),
+        ),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it("Deve rejeitar mais de 5 registros", async () => {
+      await expect(
+        service.create(
+          buildInput(produtorAprovadoId, {
+            registros: Array.from({ length: 6 }, (_, indice) => ({
+              tipo: "SELO ARTE" as const,
+              numero: `REG-EXCESSO-${indice}`,
+            })),
+          }),
+        ),
       ).rejects.toMatchObject({ statusCode: 400 });
     });
 
@@ -804,6 +830,12 @@ describe("Quando usar o ProdutoService", () => {
       expect(await service.list({ status: "ALTERADO" })).toHaveLength(1);
     });
 
+    it("Deve permitir remover todos os registros do produto", async () => {
+      const criado = await service.create(buildInput(produtorAprovadoId));
+      const atualizado = await service.update(criado.id, { registros: [] });
+      expect(atualizado.registros).toEqual([]);
+    });
+
     it.each([
       { nome: "Novo nome" },
       { descricaoBreve: "Nova descrição breve" },
@@ -823,6 +855,61 @@ describe("Quando usar o ProdutoService", () => {
       await expect(service.getCatalogById(criado.id)).rejects.toMatchObject({ statusCode: 404 });
       const aprovado = await service.update(criado.id, { status: "APROVADO", revisao: atualizado.revisao });
       expect(aprovado).toMatchObject({ ativo: true, status: "APROVADO", destaque: false });
+    });
+    describe("Quando alterar premiações", () => {
+      const premiacaoValida = {
+        nome: "Prêmio Regional",
+        descricao: "Melhor mel da região",
+        ano: 2024,
+        comprovante: { url: PDF_DATA_URL, contentType: "application/pdf", nomeOriginal: "premio.pdf" },
+      };
+
+      it("Deve marcar o produto como alterado ao adicionar premiação", async () => {
+        const criado = await service.create(buildInput(produtorAprovadoId));
+        await service.update(criado.id, { status: "APROVADO" });
+        const atualizado = await service.update(criado.id, { premiacoes: [premiacaoValida], autorId: "conta-1" });
+        expect(atualizado).toMatchObject({ status: "ALTERADO", ativo: false, origemPendencia: "ALTERACAO" });
+        expect(atualizado.camposAlterados).toContain("premiacoes");
+        expect(atualizado.premiacoes).toEqual([premiacaoValida]);
+      });
+
+      it("Deve marcar o produto como alterado ao remover todas as premiações", async () => {
+        const criado = await service.create(buildInput(produtorAprovadoId, { premiacoes: [premiacaoValida] }));
+        await service.update(criado.id, { status: "APROVADO" });
+        const atualizado = await service.update(criado.id, { premiacoes: [] });
+        expect(atualizado).toMatchObject({ status: "ALTERADO", ativo: false, premiacoes: [] });
+        expect(atualizado.camposAlterados).toContain("premiacoes");
+      });
+
+      it("Deve manter aprovação ao reenviar as mesmas premiações", async () => {
+        const criado = await service.create(buildInput(produtorAprovadoId, { premiacoes: [premiacaoValida] }));
+        await service.update(criado.id, { status: "APROVADO" });
+        const atualizado = await service.update(criado.id, {
+          premiacoes: JSON.parse(JSON.stringify(criado.premiacoes)),
+        });
+        expect(atualizado).toMatchObject({ status: "APROVADO", ativo: true });
+        expect(atualizado.camposAlterados ?? []).not.toContain("premiacoes");
+      });
+
+      it("Deve rejeitar mais de 5 premiações", async () => {
+        const criado = await service.create(buildInput(produtorAprovadoId));
+        await expect(
+          service.update(criado.id, { premiacoes: Array.from({ length: 6 }, () => premiacaoValida) }),
+        ).rejects.toMatchObject({ statusCode: 400 });
+        await expect(
+          service.create(buildInput(produtorAprovadoId, { premiacoes: Array.from({ length: 6 }, () => premiacaoValida) })),
+        ).rejects.toMatchObject({ statusCode: 400 });
+      });
+
+      it.each([
+        { url: "data:application/pdf;base64,AAAA", contentType: "application/pdf", nomeOriginal: "x.pdf" },
+        { url: "data:text/plain;base64,QUJD", contentType: "text/plain", nomeOriginal: "x.txt" },
+      ])("Deve rejeitar premiação nova com comprovante inválido: $contentType", async (comprovante) => {
+        const criado = await service.create(buildInput(produtorAprovadoId));
+        await expect(
+          service.update(criado.id, { premiacoes: [{ ...premiacaoValida, comprovante }] }),
+        ).rejects.toMatchObject({ statusCode: 400 });
+      });
     });
     it("Deve manter aprovação quando não há mudança efetiva", async () => {
       const criado = await service.create(buildInput(produtorAprovadoId));

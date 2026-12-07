@@ -20,6 +20,7 @@ const userId = "507f1f77bcf86cd799439011",
 const auth = (role = "usuario") =>
   `Bearer ${jwt.sign({ sub: userId, role }, "secret")}`;
 const update = jest.fn();
+const create = jest.fn();
 function app(verificacao: Parameters<typeof createContaController>[3] = {}) {
   const a = express();
   registrarVerificadorUsuario(
@@ -31,7 +32,7 @@ function app(verificacao: Parameters<typeof createContaController>[3] = {}) {
     "/api",
     createContaController(
       "secret",
-      { update } as unknown as IProdutoService,
+      { update, create } as unknown as IProdutoService,
       undefined,
       verificacao,
     ),
@@ -42,6 +43,7 @@ function app(verificacao: Parameters<typeof createContaController>[3] = {}) {
 afterEach(() => {
   jest.restoreAllMocks();
   update.mockReset();
+  create.mockReset();
 });
 
 describe("Quando acessar rotas de conta sem a permissão necessária", () => {
@@ -223,6 +225,191 @@ describe("Quando o usuário editar um produto", () => {
       revisao: 2,
       autorId: userId,
     });
+  });
+
+  describe("Quando enviar premiações", () => {
+    const premiacao = {
+      nome: "Prêmio Regional",
+      descricao: "Melhor mel da região",
+      ano: 2024,
+      comprovante: {
+        url: "data:application/pdf;base64,AAAA",
+        contentType: "application/pdf",
+        nomeOriginal: "premio.pdf",
+      },
+    };
+
+    beforeEach(() => {
+      jest
+        .spyOn(UsuarioModel, "findById")
+        .mockResolvedValue({ id: userId, produtorId: producerId } as never);
+      jest
+        .spyOn(ProdutoModel, "findOne")
+        .mockResolvedValue({ _id: productId, produtorId: producerId } as never);
+      update.mockResolvedValue({ id: productId, status: "ALTERADO", ativo: false });
+    });
+
+    it.each([[[premiacao]], [[]]])(
+      "Deve aceitar premiações e repassar ao serviço: %j",
+      async (premiacoes) => {
+        const result = await request(app())
+          .patch(`/api/minha-conta/produtos/${productId}`)
+          .set("Authorization", auth())
+          .send({ premiacoes, revisao: 2 });
+        expect(result.status).toBe(200);
+        expect(update).toHaveBeenCalledWith(productId, {
+          premiacoes,
+          revisao: 2,
+          autorId: userId,
+        });
+      },
+    );
+
+    it.each([
+      { premiacao: { nome: "Prêmio", descricao: "Descrição", ano: 2024 } },
+      { premiacao: { ...premiacao, extra: true } },
+      { premiacao: { ...premiacao, nome: "   " } },
+    ])("Deve rejeitar premiação inválida: %j", async ({ premiacao: invalida }) => {
+      const result = await request(app())
+        .patch(`/api/minha-conta/produtos/${productId}`)
+        .set("Authorization", auth())
+        .send({ premiacoes: [invalida], revisao: 2 });
+      expect(result.status).toBe(400);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("Deve rejeitar mais de 5 premiações", async () => {
+      const result = await request(app())
+        .patch(`/api/minha-conta/produtos/${productId}`)
+        .set("Authorization", auth())
+        .send({ premiacoes: Array.from({ length: 6 }, () => premiacao), revisao: 2 });
+      expect(result.status).toBe(400);
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("Quando o usuário cadastrar um novo produto", () => {
+  const foto = {
+    url: "data:image/png;base64,AAAA",
+    contentType: "image/png",
+    nomeOriginal: "foto.png",
+  };
+  const produto = {
+    nome: "Mel de abelha",
+    descricaoBreve: "Mel puro",
+    descricao: "Mel puro colhido nos Campos Gerais",
+    categoria: "MEL_E_DERIVADOS",
+    unidadeMedida: "KG",
+    registros: [{ tipo: "SELO ARTE", numero: "SA-123" }],
+    fotosAvaliacao: [foto],
+    fotosDivulgacao: [foto],
+    premiacoes: [],
+    valorCentavos: 2500,
+  };
+
+  it("Deve criar o produto pendente vinculado ao produtor aprovado da conta", async () => {
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ id: userId, produtorId: producerId } as never);
+    jest
+      .spyOn(ProdutorModel, "findById")
+      .mockResolvedValue({ _id: producerId, status: "APROVADO", ativo: true } as never);
+    create.mockResolvedValue({
+      id: productId,
+      produtorId: producerId,
+      status: "PENDENTE",
+    });
+    const result = await request(app())
+      .post("/api/minha-conta/produtos")
+      .set("Authorization", auth())
+      .send(produto);
+    expect(result.status).toBe(201);
+    expect(result.body).toMatchObject({ id: productId, status: "PENDENTE" });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nome: produto.nome,
+        registros: [{ tipo: "SELO ARTE", numero: "SA-123" }],
+        produtorId: producerId,
+      }),
+    );
+  });
+
+  it.each(["PENDENTE", "ALTERADO", "REJEITADO"])(
+    "Deve recusar o cadastro quando o produtor está %s",
+    async (status) => {
+      jest
+        .spyOn(UsuarioModel, "findById")
+        .mockResolvedValue({ id: userId, produtorId: producerId } as never);
+      jest
+        .spyOn(ProdutorModel, "findById")
+        .mockResolvedValue({ _id: producerId, status, ativo: true } as never);
+      const result = await request(app())
+        .post("/api/minha-conta/produtos")
+        .set("Authorization", auth())
+        .send(produto);
+      expect(result.status).toBe(403);
+      expect(result.body.error).toBe(
+        "Apenas produtores aprovados podem cadastrar novos produtos",
+      );
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Deve recusar o cadastro quando o produtor aprovado está inativo", async () => {
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ id: userId, produtorId: producerId } as never);
+    jest
+      .spyOn(ProdutorModel, "findById")
+      .mockResolvedValue({ _id: producerId, status: "APROVADO", ativo: false } as never);
+    const result = await request(app())
+      .post("/api/minha-conta/produtos")
+      .set("Authorization", auth())
+      .send(produto);
+    expect(result.status).toBe(403);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("Deve exigir autenticação", async () => {
+    const result = await request(app())
+      .post("/api/minha-conta/produtos")
+      .send(produto);
+    expect(result.status).toBe(401);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("Deve recusar o cadastro quando a conta não tem produtor vinculado", async () => {
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ id: userId } as never);
+    const result = await request(app())
+      .post("/api/minha-conta/produtos")
+      .set("Authorization", auth())
+      .send(produto);
+    expect(result.status).toBe(403);
+    expect(result.body.error).toBe(
+      "Vincule um produtor à sua conta antes de cadastrar produtos",
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...produto, nome: "   " },
+    { ...produto, fotosAvaliacao: [] },
+    { ...produto, categoria: "Inexistente" },
+    { ...produto, produtorId: userId },
+    { ...produto, status: "APROVADO" },
+  ])("Deve rejeitar corpo inválido ou com campos não permitidos: %#", async (input) => {
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ id: userId, produtorId: producerId } as never);
+    const result = await request(app())
+      .post("/api/minha-conta/produtos")
+      .set("Authorization", auth())
+      .send(input);
+    expect(result.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
   });
 });
 
@@ -466,6 +653,9 @@ describe("Quando o administrador alterar o vínculo de uma conta", () => {
     jest
       .spyOn(UsuarioModel, "findById")
       .mockResolvedValue({ _id: userId } as never);
+    const outraConta = jest
+      .spyOn(UsuarioModel, "exists")
+      .mockResolvedValue(null as never);
     const select = jest
       .fn()
       .mockResolvedValue({ _id: userId, produtorId: producerId });
@@ -477,6 +667,10 @@ describe("Quando o administrador alterar o vínculo de uma conta", () => {
       .set("Authorization", auth("admin"))
       .send({ produtorId: producerId });
     expect(result.status).toBe(200);
+    expect(outraConta).toHaveBeenCalledWith({
+      produtorId: producerId,
+      _id: { $ne: userId },
+    });
     expect(write).toHaveBeenCalledWith(
       { _id: userId, produtorId: null },
       expect.objectContaining({
@@ -490,6 +684,50 @@ describe("Quando o administrador alterar o vínculo de uma conta", () => {
       }),
       { new: true },
     );
+  });
+
+  it("Deve recusar vincular um produtor que já pertence a outra conta", async () => {
+    jest
+      .spyOn(ProdutorModel, "exists")
+      .mockResolvedValue({ _id: producerId } as never);
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ _id: userId } as never);
+    jest
+      .spyOn(UsuarioModel, "exists")
+      .mockResolvedValue({ _id: "507f1f77bcf86cd7994390ff" } as never);
+    const write = jest.spyOn(UsuarioModel, "findOneAndUpdate");
+    const result = await request(app())
+      .put(`/api/gestao/usuarios/${userId}/vinculo`)
+      .set("Authorization", auth("admin"))
+      .send({ produtorId: producerId });
+    expect(result.status).toBe(409);
+    expect(result.body.error).toContain("já está vinculado a outra conta");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("Deve responder conflito claro quando outra conta vincula o produtor ao mesmo tempo", async () => {
+    jest
+      .spyOn(ProdutorModel, "exists")
+      .mockResolvedValue({ _id: producerId } as never);
+    jest
+      .spyOn(UsuarioModel, "findById")
+      .mockResolvedValue({ _id: userId } as never);
+    jest.spyOn(UsuarioModel, "exists").mockResolvedValue(null as never);
+    const select = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error("E11000 duplicate key"), { code: 11000 }),
+      );
+    jest
+      .spyOn(UsuarioModel, "findOneAndUpdate")
+      .mockReturnValue({ select } as never);
+    const result = await request(app())
+      .put(`/api/gestao/usuarios/${userId}/vinculo`)
+      .set("Authorization", auth("admin"))
+      .send({ produtorId: producerId });
+    expect(result.status).toBe(409);
+    expect(result.body.error).toContain("já está vinculado a outra conta");
   });
 
   it("Deve remover o vínculo com auditoria e refletir na próxima requisição do mesmo token", async () => {
@@ -622,6 +860,7 @@ describe("Quando a conta consultar ou verificar um pré-cadastro", () => {
     jest
       .spyOn(UsuarioModel, "findById")
       .mockResolvedValue({ id: userId } as never);
+    jest.spyOn(UsuarioModel, "exists").mockResolvedValue(null as never);
     jest
       .spyOn(ProdutorModel, "find")
       .mockReturnValue({

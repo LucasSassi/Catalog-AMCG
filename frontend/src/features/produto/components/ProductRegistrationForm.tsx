@@ -51,7 +51,7 @@ function buildInitialForm(product?: Product): CreateProductInput {
       descricao: '',
       categoria: 'MEL_E_DERIVADOS',
       unidadeMedida: 'KG',
-      registros: [{ ...emptyRegistration }],
+      registros: [],
       fotosAvaliacao: [],
       fotosDivulgacao: [],
       premiacoes: [],
@@ -67,10 +67,7 @@ function buildInitialForm(product?: Product): CreateProductInput {
     descricao: product.descricao,
     categoria: product.categoria,
     unidadeMedida: product.unidadeMedida,
-    registros:
-      product.registros.length > 0
-        ? product.registros.map((registro) => ({ ...registro }))
-        : [{ ...emptyRegistration }],
+    registros: product.registros.map((registro) => ({ ...registro })),
     fotosAvaliacao: product.fotosAvaliacao
       .filter((foto) => foto.url)
       .map((foto) => ({ ...foto })),
@@ -433,6 +430,11 @@ export function ProductRegistrationForm({
         : 'incompleto',
       content: (
         <>
+          {form.registros.length === 0 ? (
+            <p className="text-sm text-text-muted">
+              Nenhum registro informado.
+            </p>
+          ) : null}
           {form.registros.map((registro, index) => (
             <div
               key={index}
@@ -465,22 +467,18 @@ export function ProductRegistrationForm({
                   className={formInputClassName}
                 />
               </FormField>
-              {form.registros.length > 1 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateField(
-                      'registros',
-                      form.registros.filter((_, itemIndex) => itemIndex !== index),
-                    )
-                  }
-                  className="min-h-11 rounded-lg px-3 text-sm font-semibold text-danger hover:bg-danger-soft"
-                >
-                  Remover
-                </button>
-              ) : (
-                <span />
-              )}
+              <button
+                type="button"
+                onClick={() =>
+                  updateField(
+                    'registros',
+                    form.registros.filter((_, itemIndex) => itemIndex !== index),
+                  )
+                }
+                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-danger hover:bg-danger-soft"
+              >
+                Remover
+              </button>
               {registro.tipo === 'Outro' ? (
                 <FormField label="Descreva o tipo" className="sm:col-span-3">
                   <input

@@ -262,16 +262,35 @@ export function ProductDetailsPanel({
                     .join('\n') || '—'
                 }
               />
-              <Detail
-                label="Premiações"
-                value={
-                  product.premiacoes.length > 0
-                    ? product.premiacoes
-                        .map((item) => `${item.nome} (${item.ano})`)
-                        .join('\n')
-                    : 'Nenhuma'
-                }
-              />
+              {product.premiacoes.length > 0 ? (
+                <div className="min-w-0">
+                  <dt className="text-xs font-semibold text-text-muted">
+                    Premiações
+                  </dt>
+                  {product.premiacoes.map((item, index) => (
+                    <dd
+                      key={index}
+                      className="mt-0.5 break-words font-semibold text-text"
+                    >
+                      {item.nome} ({item.ano})
+                      {item.comprovante?.url ? (
+                        <>
+                          {' · '}
+                          <a
+                            href={item.comprovante.url}
+                            download={item.comprovante.nomeOriginal}
+                            className="font-normal text-primary underline"
+                          >
+                            Baixar comprovante
+                          </a>
+                        </>
+                      ) : null}
+                    </dd>
+                  ))}
+                </div>
+              ) : (
+                <Detail label="Premiações" value="Nenhuma" />
+              )}
             </dl>
             {product.observacoes ? (
               <div className="mt-4 rounded-lg bg-background p-3.5">

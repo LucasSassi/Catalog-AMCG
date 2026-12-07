@@ -1,7 +1,11 @@
 import { reviewStatusFilter } from "../../domain/common/review-status";
 import type { IProdutorService } from "../../domain/produtor/entity/interfaces/produtor.service.interface";
 import { toProdutorEntity } from "../../infraestructure/repository/produtor/adapters/produtor.adapter";
-import { PreCadastroService } from "../services/pre-cadastro.service";
+import {
+  isErroChaveDuplicada,
+  PreCadastroService,
+  produtorSemOutraConta,
+} from "../services/pre-cadastro.service";
 import type { IEmailSender } from "../services/email/email-sender";
 import type { ICodigoVerificacaoRepository } from "../services/verificacao/codigo-verificacao.repository";
 import { createRateLimiter } from "../middleware/rate-limit.middleware";
@@ -9,8 +13,10 @@ import { Router, type Request, type RequestHandler } from "express";
 import { isValidObjectId } from "mongoose";
 import { z } from "zod";
 import { produtorEditableFields } from "./produtor.schemas";
+import { produtoSchema } from "./inscricao.controller";
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "../../domain/common/errors/app-error";
@@ -18,6 +24,7 @@ import type { IProdutoService } from "../../domain/produto/entity/interfaces/pro
 import {
   MAX_DESCRICAO_BREVE_LENGTH,
   MAX_FOTOS,
+  MAX_PREMIACOES,
 } from "../../domain/produto/entity/produto.constants";
 import { UsuarioModel } from "../../infraestructure/db/mongo/models/usuario.model";
 import { ProdutorModel } from "../../infraestructure/db/mongo/models/produtor.model";
@@ -29,6 +36,9 @@ import {
   type AuthenticatedRequest,
 } from "../middleware/auth.middleware";
 
+const MENSAGEM_VINCULO_ADMIN_OUTRA_CONTA =
+  "Esse produtor já está vinculado a outra conta. Remova o vínculo da outra conta antes";
+
 const file = z
   .object({
     url: z.string().min(1),
@@ -37,6 +47,20 @@ const file = z
       .string()
       .min(1)
       .max(255, "Nome do arquivo deve ter no máximo 255 caracteres"),
+  })
+  .strict();
+const premiacao = z
+  .object({
+    nome: z.string().trim().min(1, "Nome da premiação é obrigatório"),
+    descricao: z
+      .string()
+      .trim()
+      .min(1, "Descrição da premiação é obrigatória"),
+    ano: z
+      .number({ error: "Ano da premiação deve ser um número" })
+      .int("Ano da premiação deve ser um número inteiro")
+      .min(0, "Ano da premiação inválido"),
+    comprovante: file,
   })
   .strict();
 const changes = z
@@ -64,6 +88,10 @@ const changes = z
     fotosDivulgacao: z
       .array(file)
       .max(MAX_FOTOS, `Máximo de ${MAX_FOTOS} fotos de divulgação`)
+      .optional(),
+    premiacoes: z
+      .array(premiacao)
+      .max(MAX_PREMIACOES, `Máximo de ${MAX_PREMIACOES} premiações`)
       .optional(),
     revisao: z.number().int().min(0),
   })
@@ -278,6 +306,29 @@ export function createContaController(
       });
     }),
   );
+  router.post(
+    "/minha-conta/produtos",
+    auth,
+    wrap(async (req, res) => {
+      const user = await account(req);
+      if (!user.produtorId)
+        throw new ForbiddenError(
+          "Vincule um produtor à sua conta antes de cadastrar produtos",
+        );
+      const body = parse(produtoSchema.strict(), req.body);
+      const producer = await ProdutorModel.findById(user.produtorId);
+      if (!producer || !producer.ativo || producer.status !== "APROVADO")
+        throw new ForbiddenError(
+          "Apenas produtores aprovados podem cadastrar novos produtos",
+        );
+      res.status(201).json(
+        await produtoService.create({
+          ...body,
+          produtorId: user.produtorId,
+        }),
+      );
+    }),
+  );
   router.patch(
     "/minha-conta/produtos/:id",
     auth,
@@ -441,24 +492,37 @@ export function createContaController(
         throw new NotFoundError("Produtor não encontrado");
       const current = await UsuarioModel.findById(targetId);
       if (!current) throw new NotFoundError("Usuário não encontrado");
-      const updated = await UsuarioModel.findOneAndUpdate(
-        { _id: targetId, produtorId: current.produtorId ?? null },
-        {
-          ...(produtorId
-            ? { $set: { produtorId } }
-            : { $unset: { produtorId: "" } }),
-          $push: {
-            historicoVinculos: {
-              administradorId: req.userId,
-              origem: "MANUAL",
-              anterior: current.produtorId,
-              novo: produtorId ?? undefined,
-              data: new Date(),
+      if (produtorId)
+        await produtorSemOutraConta(
+          targetId,
+          produtorId,
+          MENSAGEM_VINCULO_ADMIN_OUTRA_CONTA,
+        );
+      let updated;
+      try {
+        updated = await UsuarioModel.findOneAndUpdate(
+          { _id: targetId, produtorId: current.produtorId ?? null },
+          {
+            ...(produtorId
+              ? { $set: { produtorId } }
+              : { $unset: { produtorId: "" } }),
+            $push: {
+              historicoVinculos: {
+                administradorId: req.userId,
+                origem: "MANUAL",
+                anterior: current.produtorId,
+                novo: produtorId ?? undefined,
+                data: new Date(),
+              },
             },
           },
-        },
-        { new: true },
-      ).select("nome email produtorId historicoVinculos");
+          { new: true },
+        ).select("nome email produtorId historicoVinculos");
+      } catch (error) {
+        if (isErroChaveDuplicada(error))
+          throw new ConflictError(MENSAGEM_VINCULO_ADMIN_OUTRA_CONTA);
+        throw error;
+      }
       if (!updated)
         throw new ConflictError("Vínculo alterado. Atualize a página");
       res.json(updated);

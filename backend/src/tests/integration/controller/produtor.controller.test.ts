@@ -10,6 +10,7 @@ import {
   JPEG_DATA_URL_2,
   PNG_DATA_URL,
 } from "../../mocks/arquivo.mock";
+import { criarConfiguracaoServiceEmMemoria } from "../../mocks/configuracao.repository.mock";
 
 const JWT_SECRET = "test-secret";
 
@@ -69,6 +70,7 @@ describe("Quando usar o ProdutorController (integration)", () => {
     });
     app = createApp({
       jwtSecret: JWT_SECRET,
+      configuracaoService: criarConfiguracaoServiceEmMemoria(),
       produtorService,
       usuarioService: criarUsuarioServiceComAdmins(JWT_SECRET, ["user-1"]),
     });

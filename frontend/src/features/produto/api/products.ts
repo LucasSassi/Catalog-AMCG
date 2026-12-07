@@ -125,6 +125,16 @@ export function createProduct(input: CreateProductInput): Promise<Product> {
   })
 }
 
+export function createOwnProduct(
+  input: Omit<CreateProductInput, 'produtorId'>,
+): Promise<Product> {
+  return apiRequest<Product>('/api/minha-conta/produtos', {
+    method: 'POST',
+    authenticated: true,
+    body: input,
+  })
+}
+
 export function updateProduct(
   id: string,
   input: CreateProductInput & { status?: ProductStatus; revisao?: number },

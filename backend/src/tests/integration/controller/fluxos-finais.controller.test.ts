@@ -9,6 +9,7 @@ import { InMemoryUsuarioRepository } from "../../mocks/usuario.repository.mock";
 import { UsuarioService } from "../../../domain/usuario/service/usuario.service";
 import { UsuarioModel } from "../../../infraestructure/db/mongo/models/usuario.model";
 import { JPEG_DATA_URL, JPEG_DATA_URL_2 } from "../../mocks/arquivo.mock";
+import { criarConfiguracaoServiceEmMemoria } from "../../mocks/configuracao.repository.mock";
 
 const JWT_SECRET = "test-secret";
 const ADMIN_ID = "admin-1";
@@ -76,7 +77,7 @@ function montar() {
     writeRepository: produtoRepository,
     produtorReadRepository: produtorRepository,
   });
-  const app = createApp({ jwtSecret: JWT_SECRET, produtorService, produtoService, usuarioService });
+  const app = createApp({ jwtSecret: JWT_SECRET, configuracaoService: criarConfiguracaoServiceEmMemoria(), produtorService, produtoService, usuarioService });
   return { app, usuarioRepository };
 }
 

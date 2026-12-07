@@ -44,8 +44,9 @@ export type CertificacaoCatalogo = (typeof CERTIFICACAO_CATALOGO)[number];
 
 export const MAX_DESTAQUES = 3;
 
-export const MIN_REGISTROS = 1;
+export const MIN_REGISTROS = 0;
 export const MAX_REGISTROS = 5;
+export const MAX_PREMIACOES = 5;
 export const MIN_FOTOS = 1;
 export const MAX_FOTOS = 5;
 

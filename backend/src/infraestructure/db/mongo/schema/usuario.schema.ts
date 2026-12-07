@@ -26,7 +26,7 @@ export interface UsuarioDocument {
 
 export const usuarioSchema = new Schema<UsuarioDocument>(
   {
-    produtorId: { type: String, index: true },
+    produtorId: { type: String },
     historicoVinculos: {
       type: [
         new Schema(
@@ -63,4 +63,9 @@ export const usuarioSchema = new Schema<UsuarioDocument>(
     collection: USUARIO_COLLECTION,
     timestamps: true,
   },
+);
+
+usuarioSchema.index(
+  { produtorId: 1 },
+  { unique: true, partialFilterExpression: { produtorId: { $type: "string" } } },
 );

@@ -7,6 +7,7 @@ import { InMemoryProdutorRepository } from "../../mocks/produtor.repository.mock
 import { InMemoryProdutoRepository } from "../../mocks/produto.repository.mock";
 import { criarUsuarioServiceComAdmins } from "../../mocks/usuario.service.mock";
 import { JPEG_DATA_URL } from "../../mocks/arquivo.mock";
+import { criarConfiguracaoServiceEmMemoria } from "../../mocks/configuracao.repository.mock";
 
 const JWT_SECRET = "test-secret";
 
@@ -88,6 +89,7 @@ describe("Quando usar o ProdutoController (integration)", () => {
 
     app = createApp({
       jwtSecret: JWT_SECRET,
+      configuracaoService: criarConfiguracaoServiceEmMemoria(),
       produtorService,
       produtoService,
       usuarioService: criarUsuarioServiceComAdmins(JWT_SECRET, ["user-1"]),
@@ -273,6 +275,75 @@ describe("Quando usar o ProdutoController (integration)", () => {
 
     expect(response.status).toBe(400);
     expect(response.body).toHaveProperty("error");
+  });
+
+  it("Deve cadastrar e editar produto sem registros", async () => {
+    const auth = authHeader();
+
+    const cadastrar = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", auth)
+      .send({ ...buildProdutoPayload(produtorAprovadoId), registros: [] });
+    expect(cadastrar.status).toBe(201);
+    expect(cadastrar.body.registros).toEqual([]);
+
+    const { registros: _registros, ...semRegistros } =
+      buildProdutoPayload(produtorAprovadoId);
+    const cadastrarSemCampo = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", auth)
+      .send({ ...semRegistros, nome: "Mel Floral" });
+    expect(cadastrarSemCampo.status).toBe(201);
+    expect(cadastrarSemCampo.body.registros).toEqual([]);
+
+    const atualizar = await request(app)
+      .put(`/api/produtos/${cadastrar.body.id}`)
+      .set("Authorization", auth)
+      .send({ registros: [{ tipo: "MAPA", numero: "REG-PROD-003" }] });
+    expect(atualizar.status).toBe(200);
+
+    const limpar = await request(app)
+      .put(`/api/produtos/${cadastrar.body.id}`)
+      .set("Authorization", auth)
+      .send({ registros: [] });
+    expect(limpar.status).toBe(200);
+    expect(limpar.body.registros).toEqual([]);
+  });
+
+  it.each([
+    {
+      caso: "registro com número vazio",
+      registros: [{ tipo: "SELO ARTE", numero: "  " }],
+    },
+    {
+      caso: "registro Outro sem tipoOutros",
+      registros: [{ tipo: "Outro", numero: "REG-OUTRO" }],
+    },
+    {
+      caso: "mais de 5 registros",
+      registros: Array.from({ length: 6 }, (_, indice) => ({
+        tipo: "MAPA",
+        numero: `REG-EXCESSO-${indice}`,
+      })),
+    },
+  ])("Deve retornar 400 para $caso", async ({ registros }) => {
+    const auth = authHeader();
+
+    const cadastrar = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", auth)
+      .send({ ...buildProdutoPayload(produtorAprovadoId), registros });
+    expect(cadastrar.status).toBe(400);
+
+    const criado = await request(app)
+      .post("/api/produtos")
+      .set("Authorization", auth)
+      .send(buildProdutoPayload(produtorAprovadoId));
+    const atualizar = await request(app)
+      .put(`/api/produtos/${criado.body.id}`)
+      .set("Authorization", auth)
+      .send({ registros });
+    expect(atualizar.status).toBe(400);
   });
 
   it("Deve filtrar listagem por produtorId e categoria", async () => {

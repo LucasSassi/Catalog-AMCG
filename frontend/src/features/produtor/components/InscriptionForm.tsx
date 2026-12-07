@@ -10,6 +10,7 @@ import {
 } from '../../../shared/lib/form-validation'
 import {
   AMCG_MUNICIPIOS,
+  AWARD_CONTENT_TYPES,
   COMPANY_REGISTRATION_TYPE_OPTIONS,
   IMAGE_CONTENT_TYPES,
   MAX_PRODUCER_PHOTOS,
@@ -19,9 +20,11 @@ import { useSubmitInscription } from '../hooks/useSubmitInscription'
 import { buildInscriptionPayload } from '../lib/build-inscription-payload'
 import { FileConversionError, fileToArquivo } from '../lib/file-to-arquivo'
 import { maskPhoneInput } from '../lib/phone-mask'
+import { createProductDraft } from '../lib/product-draft'
 import type {
   InscriptionFormState,
   InscriptionProductDraft,
+  InscriptionRegistrationDraft,
   YesNoOption,
 } from '../types'
 import {
@@ -32,31 +35,17 @@ import {
 import { ImageDropzone } from './ImageDropzone'
 import { InscriptionSection } from './InscriptionSection'
 
-const AWARD_CONTENT_TYPES = [
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-] as const
-
 interface InscriptionFormProps {
   onSuccess: () => void
   initialDocument?: ProducerDocument
 }
 
-function createProductDraft(): InscriptionProductDraft {
+function createRegistrationDraft(): InscriptionRegistrationDraft {
   return {
     id: crypto.randomUUID(),
-    nome: '',
-    categoria: 'MEL_E_DERIVADOS',
-    descricaoBreve: '',
-    seloArte: '',
-    numeroRegistro: '',
-    descricaoCompleta: '',
-    premiado: '',
-    fotosAvaliacao: [],
-    fotosDivulgacao: [],
-    valorReais: '',
-    outrasInformacoes: '',
+    tipo: '',
+    tipoOutros: '',
+    numero: '',
   }
 }
 
@@ -65,9 +54,7 @@ const initialForm: InscriptionFormState = {
   fotosDivulgacao: [],
   nomeEmpresa: '',
   documentoNumero: '',
-  tipoRegistro: '',
-  tipoRegistroOutro: '',
-  numeroRegistro: '',
+  registros: [createRegistrationDraft()],
   cep: '',
   endereco: '',
   informarEnderecoNoSite: '',
@@ -101,6 +88,47 @@ export function InscriptionForm({
     value: InscriptionFormState[K],
   ) {
     setForm((current) => ({ ...current, [field]: value }))
+  }
+
+  function updateRegistration(
+    index: number,
+    changes: Partial<Omit<InscriptionRegistrationDraft, 'id'>>,
+  ) {
+    setForm((current) => ({
+      ...current,
+      registros: current.registros.map((item, itemIndex) => {
+        if (itemIndex !== index) {
+          return item
+        }
+        const next = { ...item, ...changes }
+        if (next.tipo !== 'Outro') {
+          next.tipoOutros = ''
+        }
+        return next
+      }),
+    }))
+  }
+
+  function addRegistration() {
+    setForm((current) => ({
+      ...current,
+      registros: [...current.registros, createRegistrationDraft()],
+    }))
+  }
+
+  function removeRegistration(index: number) {
+    setForm((current) => {
+      if (current.registros.length <= 1) {
+        return current
+      }
+
+      return {
+        ...current,
+        registros: current.registros.filter(
+          (_, itemIndex) => itemIndex !== index,
+        ),
+      }
+    })
   }
 
   function updateProduct(index: number, product: InscriptionProductDraft) {
@@ -195,6 +223,12 @@ export function InscriptionForm({
 
   const displayError = localError || error
   const canRemoveProduct = form.produtos.length > 1
+  const canRemoveRegistration = form.registros.length > 1
+  const registrationNumbers = form.registros
+    .map((registro) => registro.numero.trim())
+    .filter(Boolean)
+  const hasDuplicateRegistrationNumber =
+    new Set(registrationNumbers).size !== registrationNumbers.length
 
   return (
     <form className="space-y-6" noValidate onSubmit={handleSubmit}>
@@ -267,59 +301,104 @@ export function InscriptionForm({
               />
             </div>
           </InscriptionField>
-
-          <InscriptionField label="Tipo de Registro" required>
-            <select
-              required
-              value={form.tipoRegistro}
-              onChange={(event) =>
-                updateField(
-                  'tipoRegistro',
-                  event.target.value as InscriptionFormState['tipoRegistro'],
-                )
-              }
-              className={inscriptionControlClassName}
-            >
-              <option value="">Selecione o tipo de registro</option>
-              {COMPANY_REGISTRATION_TYPE_OPTIONS.map((tipo) => (
-                <option key={tipo} value={tipo}>
-                  {tipo}
-                </option>
-              ))}
-            </select>
-          </InscriptionField>
-
-          <InscriptionField
-            label="Outro"
-            required={form.tipoRegistro === 'Outro'}
-          >
-            <input
-              required={form.tipoRegistro === 'Outro'}
-              type="text"
-              value={form.tipoRegistroOutro}
-              onChange={(event) =>
-                updateField('tipoRegistroOutro', event.target.value)
-              }
-              className={inscriptionControlClassName}
-              placeholder="Outro"
-              disabled={form.tipoRegistro !== 'Outro'}
-            />
-          </InscriptionField>
         </div>
 
-        <div className="mt-4">
-          <InscriptionField label="Número do Registro" required>
-            <input
-              required
-              type="text"
-              value={form.numeroRegistro}
-              onChange={(event) =>
-                updateField('numeroRegistro', event.target.value)
-              }
-              className={inscriptionControlClassName}
-              placeholder="Nº registro"
-            />
-          </InscriptionField>
+        <div className="mt-4 space-y-4">
+          {form.registros.map((registro, index) => (
+            <div
+              key={registro.id}
+              className="rounded-xl border border-slate-200 p-4"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-slate-700">
+                  {form.registros.length > 1
+                    ? `Registro ${index + 1}`
+                    : 'Registro'}
+                </p>
+                {canRemoveRegistration ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    aria-label={`Remover registro ${index + 1}`}
+                    onClick={() => removeRegistration(index)}
+                  >
+                    Remover
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <InscriptionField label="Tipo de Registro" required>
+                  <select
+                    required
+                    value={registro.tipo}
+                    onChange={(event) =>
+                      updateRegistration(index, {
+                        tipo: event.target
+                          .value as InscriptionRegistrationDraft['tipo'],
+                      })
+                    }
+                    className={inscriptionControlClassName}
+                  >
+                    <option value="">Selecione o tipo de registro</option>
+                    {COMPANY_REGISTRATION_TYPE_OPTIONS.map((tipo) => (
+                      <option key={tipo} value={tipo}>
+                        {tipo}
+                      </option>
+                    ))}
+                  </select>
+                </InscriptionField>
+
+                {registro.tipo === 'Outro' ? (
+                  <InscriptionField label="Qual registro?" required>
+                    <input
+                      required
+                      type="text"
+                      value={registro.tipoOutros}
+                      onChange={(event) =>
+                        updateRegistration(index, {
+                          tipoOutros: event.target.value,
+                        })
+                      }
+                      className={inscriptionControlClassName}
+                      placeholder="Ex.: SESA-PR"
+                    />
+                  </InscriptionField>
+                ) : null}
+
+                <InscriptionField label="Número do Registro" required>
+                  <input
+                    required
+                    type="text"
+                    value={registro.numero}
+                    onChange={(event) =>
+                      updateRegistration(index, {
+                        numero: event.target.value,
+                      })
+                    }
+                    className={inscriptionControlClassName}
+                    placeholder="Nº registro"
+                  />
+                </InscriptionField>
+              </div>
+            </div>
+          ))}
+
+          {hasDuplicateRegistrationNumber ? (
+            <p
+              className="rounded-lg bg-red-50 p-3 text-sm text-red-800"
+              role="status"
+              aria-live="polite"
+            >
+              O mesmo número de registro foi informado mais de uma vez.
+            </p>
+          ) : null}
+
+          <div className="flex justify-end">
+            <Button type="button" variant="secondary" onClick={addRegistration}>
+              Adicionar registro
+            </Button>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-[0.7fr_1.3fr_1fr]">

@@ -48,6 +48,15 @@ export const IMAGE_CONTENT_TYPES = [
   'image/webp',
 ] as const
 
+export const AWARD_CONTENT_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+] as const
+
+export const AWARD_ACCEPT =
+  '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'
+
 export const MAX_PRODUCER_PHOTOS = 8
 export const MAX_HISTORIA_LENGTH = 2000
 

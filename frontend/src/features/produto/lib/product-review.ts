@@ -30,9 +30,12 @@ export function getProductChecklist(product: Product): ReviewChecklistItem[] {
     },
     {
       id: 'registro',
-      label: 'Registro informado',
-      ok: product.registros.length > 0,
-      detail: product.registros.map((registro) => registro.tipo).join(', '),
+      label: 'Registros completos',
+      ok: product.registros.every((registro) => registro.numero.trim()),
+      detail:
+        product.registros.length > 0
+          ? product.registros.map((registro) => registro.tipo).join(', ')
+          : 'Nenhum registro informado',
     },
     {
       id: 'preco',

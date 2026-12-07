@@ -6,3 +6,4 @@ dist-scripts
 *.local
 npm-debug.log*
 backend/scripts/dados-planilha/
+design/

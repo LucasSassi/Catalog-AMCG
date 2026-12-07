@@ -69,26 +69,53 @@ export async function contaSemVinculo(userId: string) {
   return user;
 }
 
+export const MENSAGEM_PRODUTOR_VINCULADO_OUTRA_CONTA =
+  "Esse pré-cadastro já está vinculado a outra conta. Procure a administração";
+
+export function isErroChaveDuplicada(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+export async function produtorSemOutraConta(
+  userId: string,
+  produtorId: string,
+  mensagem = MENSAGEM_PRODUTOR_VINCULADO_OUTRA_CONTA,
+) {
+  if (await UsuarioModel.exists({ produtorId, _id: { $ne: userId } }))
+    throw new ConflictError(mensagem);
+}
+
 export async function vincularConta(
   userId: string,
   produtorId: string,
   origem: "PRE_CADASTRO" | "INSCRICAO",
 ) {
-  const result = await UsuarioModel.findOneAndUpdate(
-    { _id: userId, produtorId: null },
-    {
-      $set: { produtorId },
-      $push: {
-        historicoVinculos: {
-          usuarioId: userId,
-          novo: produtorId,
-          origem,
-          data: new Date(),
+  let result;
+  try {
+    result = await UsuarioModel.findOneAndUpdate(
+      { _id: userId, produtorId: null },
+      {
+        $set: { produtorId },
+        $push: {
+          historicoVinculos: {
+            usuarioId: userId,
+            novo: produtorId,
+            origem,
+            data: new Date(),
+          },
         },
       },
-    },
-    { new: true },
-  );
+      { new: true },
+    );
+  } catch (error) {
+    if (isErroChaveDuplicada(error))
+      throw new ConflictError(MENSAGEM_PRODUTOR_VINCULADO_OUTRA_CONTA);
+    throw error;
+  }
   if (!result)
     throw new ConflictError(
       "O vínculo da conta mudou. Atualize a página para conferir seu perfil",
@@ -165,6 +192,7 @@ export class PreCadastroService {
 
     const producer = encontrados[0];
     const produtorId = String(producer._id);
+    await produtorSemOutraConta(userId, produtorId);
     const email = producer.contato?.email?.trim();
     if (!email)
       throw new ConflictError(
@@ -292,6 +320,7 @@ export class PreCadastroService {
       throw new NotFoundError(
         "Pré-cadastro não encontrado. Procure a administração",
       );
+    await produtorSemOutraConta(userId, String(producer._id));
 
     return this.liberarPreCadastro(userId, producer);
   }
@@ -327,6 +356,7 @@ export class PreCadastroService {
       throw new ConflictError(
         "O pré-cadastro foi atualizado. Consulte e confira os dados novamente",
       );
+    await produtorSemOutraConta(userId, String(producer._id));
     await vincularConta(userId, String(producer._id), "PRE_CADASTRO");
     return { vinculado: true, revisarPerfil: true };
   }
