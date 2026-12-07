@@ -1,4 +1,5 @@
 import { useId, useRef, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { useDialogBehavior } from '../hooks/useDialogBehavior'
 
 interface ModalProps {
@@ -35,7 +36,7 @@ export function Modal({
 
   useDialogBehavior(dialogRef, onClose, initialFocusRef)
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(8,28,18,0.5)] p-3 motion-safe:animate-fade-in sm:p-4"
       role="presentation"
@@ -79,7 +80,8 @@ export function Modal({
           </footer>
         ) : null}
       </section>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
