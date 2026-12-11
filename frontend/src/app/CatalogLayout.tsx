@@ -56,9 +56,9 @@ export function CatalogLayout() {
               </li>
               <li>
                 <a
-                  href="https://www.amcg.com.br"
+                  href="https://www.amcg.com.br/arquivos/revistas/catalogo-de-produtos-dos-campos-gerais-1a-edicao"
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noreferrer"  
                   className="transition hover:text-white"
                 >
                   Site oficial AMCG

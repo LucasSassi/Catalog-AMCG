@@ -208,6 +208,8 @@ export function CatalogPage() {
     })
   }
 
+  const showHighlights = highlightTabs.length > 0 && !isInscriptionPeriod
+
   function handleHighlightTabChange(tabId: string): void {
     setHighlightSelection({ locationKey, tabId })
   }
@@ -314,40 +316,48 @@ export function CatalogPage() {
         Catálogo de Produtos dos Campos Gerais — AMCG
       </h1>
 
-      <section className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap justify-center gap-x-9 gap-y-2.5 px-4 py-3 sm:px-6 lg:px-8">
-          {trustBadges.map((badge) => (
-            <div key={badge.title} className="flex items-center gap-2.5">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-secondary-background text-primary">
-                {badge.icon}
-              </span>
-              <p className="text-[13px] leading-tight">
-                <strong className="font-bold text-primary-darker">{badge.title}</strong>{' '}
-                <span className="text-text-muted">· {badge.subtitle}</span>
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {highlightTabs.length > 0 && !isInscriptionPeriod ? (
-        <section className="border-b border-[#e8dfcf] bg-background-secondary pb-6 pt-5">
-          <span id="produtos-destaque" className={highlightAnchorClassName} />
-          <span
-            id="produtores-destaque"
-            className={highlightAnchorClassName}
-          />
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <TabbedSection
-              title="Destaques"
-              eyebrow="Escolhidos pela curadoria AMCG"
-              tabs={highlightTabs}
-              activeTabId={activeHighlightTab}
-              onTabChange={handleHighlightTabChange}
-            />
+      <div
+        className={
+          showHighlights
+            ? 'border-b border-[#e8dfcf] bg-gradient-to-b from-white to-background-secondary to-50%' 
+            : 'border-b border-slate-200 bg-white'
+        }
+      >
+        <section>
+          <div className="mx-auto flex max-w-7xl flex-wrap justify-center gap-x-9 gap-y-2.5 px-4 py-3 sm:px-6 lg:px-8">
+            {trustBadges.map((badge) => (
+              <div key={badge.title} className="flex items-center gap-2.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-secondary-background text-primary">
+                  {badge.icon}
+                </span>
+                <p className="text-[13px] leading-tight">
+                  <strong className="font-bold text-primary-darker">{badge.title}</strong>{' '}
+                  <span className="text-text-muted">· {badge.subtitle}</span>
+                </p>
+              </div>
+            ))}
           </div>
         </section>
-      ) : null}
+
+        {showHighlights ? (
+          <section className="pb-6 pt-5">
+            <span id="produtos-destaque" className={highlightAnchorClassName} />
+            <span
+              id="produtores-destaque"
+              className={highlightAnchorClassName}
+            />
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <TabbedSection
+                title="Destaques"
+                eyebrow="Escolhidos pela curadoria AMCG"
+                tabs={highlightTabs}
+                activeTabId={activeHighlightTab}
+                onTabChange={handleHighlightTabChange}
+              />
+            </div>
+          </section>
+        ) : null}
+      </div>
 
       {showEnrollmentNotice ? null : (
         <CatalogFilterBar

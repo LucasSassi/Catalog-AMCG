@@ -23,8 +23,8 @@ export function CatalogHeader() {
     { label: 'Conheça o Projeto', to: '/quem-somos' },
     { label: 'Dúvidas e Contato', to: '/quem-somos#contato' },
     {
-      label: 'Baixe os Catálogos',
-      href: 'https://www.amcg.com.br',
+      label: 'Visualize os Catálogos',
+      href: 'https://www.amcg.com.br/arquivos/revistas/catalogo-de-produtos-dos-campos-gerais-1a-edicao',
     },
   ]
 
@@ -109,13 +109,13 @@ export function CatalogHeader() {
               Dúvidas e Contato
             </Link>
             <a
-              href="https://www.amcg.com.br"
+              href="https://www.amcg.com.br/arquivos/revistas/catalogo-de-produtos-dos-campos-gerais-1a-edicao"
               target="_blank"
               rel="noreferrer"
               className={linkClassName}
               onClick={closeMobile}
             >
-              Baixe os Catálogos
+              Visualize os Catálogos
             </a>
           </MobileNavGroup>
           <MobileNavGroup label="Conheça nossos Produtores">
