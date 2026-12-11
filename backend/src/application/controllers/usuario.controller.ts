@@ -20,7 +20,13 @@ import {
   CADASTRAR_RATE_LIMIT,
   createRateLimiter,
   LOGIN_RATE_LIMIT,
+  REDEFINIR_SENHA_RATE_LIMIT,
+  SOLICITAR_RECUPERACAO_RATE_LIMIT,
 } from "../middleware/rate-limit.middleware";
+import {
+  MENSAGEM_SESSAO_RECUPERACAO_INVALIDA,
+  type RecuperacaoSenhaService,
+} from "../services/recuperacao-senha.service";
 
 const MAX_NOME_LENGTH = 120;
 const MAX_EMAIL_LENGTH = 254;
@@ -75,6 +81,30 @@ const alterarRoleSchema = z.object({
   role: z.enum(ROLE_USUARIO),
 });
 
+const solicitarRecuperacaoSchema = z.object({
+  email: emailSchema,
+});
+
+const verificarRecuperacaoSchema = z.object({
+  email: emailSchema,
+  codigo: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Informe o código de 6 dígitos enviado por e-mail"),
+});
+
+const redefinirSenhaSchema = z
+  .object({
+    redefinicaoToken: z
+      .string(MENSAGEM_SESSAO_RECUPERACAO_INVALIDA)
+      .min(1, MENSAGEM_SESSAO_RECUPERACAO_INVALIDA),
+    novaSenha: senhaSchema,
+    confirmacaoSenha: z.string(),
+  })
+  .refine((data) => data.novaSenha === data.confirmacaoSenha, {
+    message: "As senhas não coincidem",
+  });
+
 function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
 
@@ -93,21 +123,30 @@ function getRouteId(request: Request): string {
 
 export interface CreateUsuarioControllerOptions {
   usuarioService: IUsuarioService;
+  recuperacaoSenhaService: RecuperacaoSenhaService;
   jwtSecret: string;
   loginLimiter?: RequestHandler;
   cadastrarLimiter?: RequestHandler;
+  solicitarRecuperacaoLimiter?: RequestHandler;
+  redefinirSenhaLimiter?: RequestHandler;
 }
 
 export function createUsuarioController(
   options: CreateUsuarioControllerOptions,
 ): Router {
   const router = Router();
-  const { usuarioService, jwtSecret } = options;
+  const { usuarioService, recuperacaoSenhaService, jwtSecret } = options;
   const requireAdmin = createRequireAdmin(jwtSecret, usuarioService);
   const loginLimiter =
     options.loginLimiter ?? createRateLimiter(LOGIN_RATE_LIMIT);
   const cadastrarLimiter =
     options.cadastrarLimiter ?? createRateLimiter(CADASTRAR_RATE_LIMIT);
+  const solicitarRecuperacaoLimiter =
+    options.solicitarRecuperacaoLimiter ??
+    createRateLimiter(SOLICITAR_RECUPERACAO_RATE_LIMIT);
+  const redefinirSenhaLimiter =
+    options.redefinirSenhaLimiter ??
+    createRateLimiter(REDEFINIR_SENHA_RATE_LIMIT);
 
   router.post(
     "/cadastrar",
@@ -131,6 +170,54 @@ export function createUsuarioController(
         const body = parseOrThrow(loginSchema, request.body);
         const result = await usuarioService.login(body);
         response.status(200).json(result);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/recuperar-senha/solicitar",
+    solicitarRecuperacaoLimiter,
+    async (request: Request, response: Response, next: NextFunction) => {
+      try {
+        const { email } = parseOrThrow(solicitarRecuperacaoSchema, request.body);
+        const result = await recuperacaoSenhaService.solicitar(email);
+        response.status(200).json(result);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/recuperar-senha/verificar",
+    redefinirSenhaLimiter,
+    async (request: Request, response: Response, next: NextFunction) => {
+      try {
+        const { email, codigo } = parseOrThrow(
+          verificarRecuperacaoSchema,
+          request.body,
+        );
+        const result = await recuperacaoSenhaService.verificar(email, codigo);
+        response.status(200).json(result);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/recuperar-senha/redefinir",
+    redefinirSenhaLimiter,
+    async (request: Request, response: Response, next: NextFunction) => {
+      try {
+        const { redefinicaoToken, novaSenha } = parseOrThrow(
+          redefinirSenhaSchema,
+          request.body,
+        );
+        await recuperacaoSenhaService.redefinir(redefinicaoToken, novaSenha);
+        response.status(204).send();
       } catch (error) {
         next(error);
       }

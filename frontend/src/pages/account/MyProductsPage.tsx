@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { LoginForm } from '../../features/auth/components/LoginForm'
 import { RegisterForm } from '../../features/auth/components/RegisterForm'
 import { ImageDropzone } from '../../features/produtor/components/ImageDropzone'
@@ -70,10 +70,18 @@ export function AccountLoginPage() {
       {register ? (
         <RegisterForm onSuccess={() => navigate(destination(), { replace: true })} />
       ) : (
-        <LoginForm
-          showRemember
-          onSuccess={() => navigate(destination(), { replace: true })}
-        />
+        <>
+          <LoginForm
+            showRemember
+            onSuccess={() => navigate(destination(), { replace: true })}
+          />
+          <Link
+            to="/minha-conta/recuperar-senha"
+            className="mt-4 block text-sm font-semibold text-primary-darker underline"
+          >
+            Esqueceu sua senha? Recupere sua conta
+          </Link>
+        </>
       )}
       <button className="mt-6 underline" onClick={toggleRegister}>
         {register ? 'Já tenho uma conta' : 'Não tenho uma conta'}

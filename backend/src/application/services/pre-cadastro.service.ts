@@ -1,4 +1,4 @@
-import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import {
@@ -20,7 +20,26 @@ import { UsuarioModel } from "../../infraestructure/db/mongo/models/usuario.mode
 import { buildCadProRegex } from "../../infraestructure/repository/produtor/produtor.repository.read";
 import { CodigoVerificacaoRepository } from "../../infraestructure/repository/verificacao/codigo-verificacao.repository";
 import { ConsoleEmailSender, type IEmailSender } from "./email/email-sender";
+import {
+  CODIGO_VERIFICACAO_JANELA_ENVIOS_MINUTOS,
+  CODIGO_VERIFICACAO_MAX_ENVIOS,
+  CODIGO_VERIFICACAO_MAX_TENTATIVAS,
+  CODIGO_VERIFICACAO_REENVIO_SEGUNDOS,
+  CODIGO_VERIFICACAO_VALIDADE_MINUTOS,
+  escapeHtml,
+  gerarCodigoVerificacao,
+  hashesConferem,
+} from "./verificacao/codigo-verificacao";
 import type { ICodigoVerificacaoRepository } from "./verificacao/codigo-verificacao.repository";
+
+export {
+  CODIGO_VERIFICACAO_JANELA_ENVIOS_MINUTOS,
+  CODIGO_VERIFICACAO_MAX_ENVIOS,
+  CODIGO_VERIFICACAO_MAX_TENTATIVAS,
+  CODIGO_VERIFICACAO_REENVIO_SEGUNDOS,
+  CODIGO_VERIFICACAO_TAMANHO,
+  CODIGO_VERIFICACAO_VALIDADE_MINUTOS,
+} from "./verificacao/codigo-verificacao";
 
 export const documentoVinculoSchema = z
   .object({
@@ -39,15 +58,6 @@ export const documentoVinculoSchema = z
         : doc.numero.length === (doc.tipo === "CPF" ? 11 : 14),
     "Número de documento inválido para o tipo selecionado",
   );
-
-export const CODIGO_VERIFICACAO_TAMANHO = 6;
-export const CODIGO_VERIFICACAO_VALIDADE_MINUTOS = 10;
-export const CODIGO_VERIFICACAO_MAX_TENTATIVAS = 5;
-/** Intervalo mínimo entre dois e-mails para o mesmo pré-cadastro. */
-export const CODIGO_VERIFICACAO_REENVIO_SEGUNDOS = 60;
-/** Máximo de códigos enviados para o mesmo pré-cadastro dentro da janela. */
-export const CODIGO_VERIFICACAO_MAX_ENVIOS = 5;
-export const CODIGO_VERIFICACAO_JANELA_ENVIOS_MINUTOS = 60;
 
 export const verificarCodigoSchema = z
   .object({
@@ -160,13 +170,7 @@ export class PreCadastroService {
     this.emailSender = deps.emailSender ?? new ConsoleEmailSender();
     this.codigos = deps.codigos ?? new CodigoVerificacaoRepository();
     this.agora = deps.agora ?? (() => new Date());
-    this.gerarCodigo =
-      deps.gerarCodigo ??
-      (() =>
-        String(randomInt(0, 10 ** CODIGO_VERIFICACAO_TAMANHO)).padStart(
-          CODIGO_VERIFICACAO_TAMANHO,
-          "0",
-        ));
+    this.gerarCodigo = deps.gerarCodigo ?? gerarCodigoVerificacao;
   }
 
   async consultar(userId: string, input: unknown) {
@@ -416,11 +420,7 @@ export class PreCadastroService {
     codigo: string,
     hashEsperado: string,
   ): boolean {
-    const recebido = Buffer.from(this.hashCodigo(produtorId, codigo), "hex");
-    const esperado = Buffer.from(hashEsperado, "hex");
-    return (
-      recebido.length === esperado.length && timingSafeEqual(recebido, esperado)
-    );
+    return hashesConferem(this.hashCodigo(produtorId, codigo), hashEsperado);
   }
 }
 
@@ -444,12 +444,4 @@ function montarEmailCodigo(to: string, nomeEmpresa: string, codigo: string) {
     ].join("\n"),
     html: `<p>Olá, ${escapeHtml(nomeEmpresa)}!</p><p>Seu código de verificação é:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${codigo}</p><p>${aviso}</p>`,
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }

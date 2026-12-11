@@ -26,6 +26,11 @@ const AccountLoginPage = lazy(() =>
     default: module.AccountLoginPage,
   })),
 )
+const PasswordRecoveryPage = lazy(() =>
+  import('../pages/account/PasswordRecoveryPage').then((module) => ({
+    default: module.PasswordRecoveryPage,
+  })),
+)
 const BackofficeLayout = lazy(() =>
   import('./BackofficeLayout').then((module) => ({
     default: module.BackofficeLayout,
@@ -138,6 +143,14 @@ export function AppRouter() {
             element={
               <LazyPage>
                 <AccountLoginPage />
+              </LazyPage>
+            }
+          />
+          <Route
+            path="minha-conta/recuperar-senha"
+            element={
+              <LazyPage>
+                <PasswordRecoveryPage />
               </LazyPage>
             }
           />

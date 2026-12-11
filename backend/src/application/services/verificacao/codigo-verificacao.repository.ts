@@ -1,4 +1,8 @@
-/** Desafio de verificação por e-mail do pré-cadastro (o código fica só como hash). */
+/**
+ * Desafio de verificação por e-mail (o código fica só como hash).
+ * `produtorId` é o id do produtor no vínculo de pré-cadastro ou a chave
+ * `recuperacao-senha:<id do usuário>` na recuperação de senha.
+ */
 export interface CodigoVerificacao {
   id: string;
   produtorId: string;

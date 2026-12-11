@@ -51,12 +51,13 @@ backend/src/
 │   ├── middleware/               auth, error-handler, rate-limit
 │   └── services/
 │       ├── pre-cadastro.service.ts
+│       ├── recuperacao-senha.service.ts
 │       ├── email/                email-sender (SMTP ou console)
-│       └── verificacao/          contrato do repositório de códigos
+│       └── verificacao/          contrato do repositório e regras comuns dos códigos
 ├── configuration/
 │   ├── dotenv.ts
 │   ├── env-constants/            env.ts (validação com Zod)
-│   └── factory/                  usuario, produtor, produto, banner
+│   └── factory/                  usuario, recuperacao-senha, produtor, produto, banner
 ├── domain/
 │   ├── common/                   errors/app-error.ts, data-url.ts, review-status.ts
 │   ├── server/                   server.ts (entrypoint)
@@ -74,7 +75,7 @@ backend/src/
 │       ├── produtor/
 │       ├── produto/
 │       ├── banner/
-│       └── verificacao/          códigos de verificação do pré-cadastro
+│       └── verificacao/          códigos do pré-cadastro e da recuperação de senha
 └── tests/
     ├── mocks/
     ├── unit/
@@ -154,12 +155,12 @@ backend/src/domain/produto/
 
 ### Composição (`app.ts`)
 
-`createApp({ jwtSecret, usuarioService?, produtorService?, produtoService?, bannerService?, rateLimits?, emailSender?, codigosVerificacao?, verificarBanco? })`:
+`createApp({ jwtSecret, usuarioService?, recuperacaoSenhaService?, produtorService?, produtoService?, bannerService?, rateLimits?, emailSender?, codigosVerificacao?, verificarBanco? })`:
 
 - aplica `helmet`, CORS e `express.json` com limite de 10 MB;
 - registra em `app.locals` o verificador de usuário usado pelo `requireAdmin` (`registrarVerificadorUsuario`);
 - `GET /api/health` faz ping no Mongo e responde 503 quando ele está fora;
-- monta os routers em `/api/usuarios`, `/api/inscricoes`, `/api/produtores`, `/api/produtos`, `/api/banners` e `/api` (conta/gestão), com rate limit nos endpoints de catálogo, login e cadastro;
+- monta os routers em `/api/usuarios`, `/api/inscricoes`, `/api/produtores`, `/api/produtos`, `/api/banners` e `/api` (conta/gestão), com rate limit nos endpoints de catálogo, login, cadastro e recuperação de senha;
 - termina com o `errorHandler`.
 
 Os services são injeções opcionais; sem eles, `configuration/factory/*.factory.ts` monta as implementações Mongo. `domain/server/server.ts` carrega o env, conecta no Mongo, prepara a coleção de códigos de verificação, cria o `emailSender` (SMTP ou console) e chama `createApp`.
@@ -173,6 +174,16 @@ Os services são injeções opcionais; sem eles, `configuration/factory/*.factor
 - JWT com payload `{ sub, email, role }` (`role`: `admin` ou `usuario`), validade de 8 h; senha com bcrypt.
 - `createAuthMiddleware(secret)` aceita qualquer JWT válido; `createRequireAdmin(secret)` exige `role: "admin"` e confere no banco se o usuário ainda existe e ainda é admin.
 - Os dois middlewares recusam tokens com `aud` (o `confirmacaoToken` do pré-cadastro usa `aud`, então não serve como login).
+
+### Recuperação de senha (`RecuperacaoSenhaService`)
+
+Rotas públicas em `usuario.controller.ts`, com o mesmo repositório de códigos do pré-cadastro (chave `recuperacao-senha:<id do usuário>`) e as mesmas regras: 10 minutos, 5 tentativas, reenvio a cada 60 s e 5 envios por hora.
+
+1. `POST /api/usuarios/recuperar-senha/solicitar` — envia o código para o e-mail da conta. Responde sempre `200 { reenvioEmSegundos: 60 }`, exista ou não a conta e mesmo no intervalo de reenvio ou acima do limite; o SMTP não é aguardado e a falha só vai para o log.
+2. `POST /api/usuarios/recuperar-senha/verificar` — com o código certo, devolve um `redefinicaoToken` (JWT de 10 minutos, `aud: "recuperacao-senha"`); qualquer falha do código dá 400 com a mesma mensagem.
+3. `POST /api/usuarios/recuperar-senha/redefinir` — grava a senha nova (204). O token leva um HMAC do `senhaHash` e deixa de valer quando a senha muda.
+
+Limites por IP a cada 15 minutos: 10 em `solicitar`; 20 somados em `verificar` e `redefinir`.
 
 ### Curadoria
 

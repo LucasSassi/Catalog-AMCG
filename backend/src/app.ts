@@ -1,6 +1,7 @@
 import cors from "cors";
 import { createContaController } from "./application/controllers/conta.controller";
 import type { IEmailSender } from "./application/services/email/email-sender";
+import type { RecuperacaoSenhaService } from "./application/services/recuperacao-senha.service";
 import type { ICodigoVerificacaoRepository } from "./application/services/verificacao/codigo-verificacao.repository";
 import express, { type Express } from "express";
 import helmet from "helmet";
@@ -17,12 +18,15 @@ import {
   CATALOG_RATE_LIMIT,
   createRateLimiter,
   LOGIN_RATE_LIMIT,
+  REDEFINIR_SENHA_RATE_LIMIT,
+  SOLICITAR_RECUPERACAO_RATE_LIMIT,
   type RateLimitPreset,
 } from "./application/middleware/rate-limit.middleware";
 import { createBannerService } from "./configuration/factory/banner.factory";
 import { createConfiguracaoService } from "./configuration/factory/configuracao.factory";
 import { createProdutorService } from "./configuration/factory/produtor.factory";
 import { createProdutoService } from "./configuration/factory/produto.factory";
+import { createRecuperacaoSenhaService } from "./configuration/factory/recuperacao-senha.factory";
 import { createUsuarioService } from "./configuration/factory/usuario.factory";
 import type { IBannerService } from "./domain/banner/entity/interfaces/banner.service.interface";
 import type { IConfiguracaoService } from "./domain/configuracao/entity/interfaces/configuracao.service.interface";
@@ -37,17 +41,21 @@ export interface CreateAppRateLimits {
   login?: RateLimitPreset;
   cadastrar?: RateLimitPreset;
   catalog?: RateLimitPreset;
+  solicitarRecuperacao?: RateLimitPreset;
+  /** Compartilhado por `recuperar-senha/verificar` e `recuperar-senha/redefinir`. */
+  redefinirSenha?: RateLimitPreset;
 }
 
 export interface CreateAppOptions {
   jwtSecret: string;
   usuarioService?: IUsuarioService;
+  recuperacaoSenhaService?: RecuperacaoSenhaService;
   produtorService?: IProdutorService;
   produtoService?: IProdutoService;
   bannerService?: IBannerService;
   configuracaoService?: IConfiguracaoService;
   rateLimits?: CreateAppRateLimits;
-  /** Envio do código de verificação do pré-cadastro (padrão: log no console). */
+  /** Envio dos códigos do pré-cadastro e da recuperação de senha (padrão: log no console). */
   emailSender?: IEmailSender;
   codigosVerificacao?: ICodigoVerificacaoRepository;
   /** Verificação do banco usada por `/api/health` (padrão: ping no Mongo). */
@@ -60,6 +68,16 @@ export function createApp(options: CreateAppOptions): Express {
   app.set("trust proxy", 1);
   const usuarioService =
     options.usuarioService ?? createUsuarioService(options.jwtSecret);
+  const recuperacaoSenhaService =
+    options.recuperacaoSenhaService ??
+    createRecuperacaoSenhaService({
+      jwtSecret: options.jwtSecret,
+      usuarioService,
+      ...(options.emailSender ? { emailSender: options.emailSender } : {}),
+      ...(options.codigosVerificacao
+        ? { codigos: options.codigosVerificacao }
+        : {}),
+    });
   const produtorService =
     options.produtorService ?? createProdutorService();
   const produtoService =
@@ -103,10 +121,17 @@ export function createApp(options: CreateAppOptions): Express {
     "/api/usuarios",
     createUsuarioController({
       usuarioService,
+      recuperacaoSenhaService,
       jwtSecret: options.jwtSecret,
       loginLimiter: createRateLimiter(rateLimits.login ?? LOGIN_RATE_LIMIT),
       cadastrarLimiter: createRateLimiter(
         rateLimits.cadastrar ?? CADASTRAR_RATE_LIMIT,
+      ),
+      solicitarRecuperacaoLimiter: createRateLimiter(
+        rateLimits.solicitarRecuperacao ?? SOLICITAR_RECUPERACAO_RATE_LIMIT,
+      ),
+      redefinirSenhaLimiter: createRateLimiter(
+        rateLimits.redefinirSenha ?? REDEFINIR_SENHA_RATE_LIMIT,
       ),
     }),
   );

@@ -24,3 +24,22 @@ export interface LoginResponse {
   usuario: AuthUser
   token: string
 }
+
+export interface PasswordRecoveryRequestResponse {
+  reenvioEmSegundos: number
+}
+
+export interface PasswordRecoveryCodeCredentials {
+  email: string
+  codigo: string
+}
+
+export interface PasswordRecoveryCodeResponse {
+  redefinicaoToken: string
+}
+
+export interface PasswordResetCredentials {
+  redefinicaoToken: string
+  novaSenha: string
+  confirmacaoSenha: string
+}

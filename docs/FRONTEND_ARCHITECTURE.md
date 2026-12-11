@@ -120,6 +120,7 @@ Vitrine, área do produtor e backoffice compartilham as mesmas features; só as 
 |------|--------|
 | `/`, `/produtores`, `/produtores/:id`, `/produtos/:id`, `/quem-somos` | Vitrine, dentro do `CatalogLayout` |
 | `/minha-conta/login` | Login e cadastro de conta |
+| `/minha-conta/recuperar-senha` | Recuperação de senha em três etapas: e-mail, código de 6 dígitos e nova senha |
 | `/minha-conta/perfil` | Perfil do produtor: inscrição, vínculo a pré-cadastro, edição do perfil e dos produtos |
 | `/backoffice/produtores`, `/produtos`, `/usuarios`, `/destaques`, `/banners` | Curadoria (só admin), dentro do `BackofficeLayout` |
 

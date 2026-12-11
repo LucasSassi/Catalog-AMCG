@@ -18,6 +18,16 @@ export const CADASTRAR_RATE_LIMIT: RateLimitPreset = {
   limit: 5,
 };
 
+export const SOLICITAR_RECUPERACAO_RATE_LIMIT: RateLimitPreset = {
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+};
+
+export const REDEFINIR_SENHA_RATE_LIMIT: RateLimitPreset = {
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+};
+
 export const CATALOG_RATE_LIMIT: RateLimitPreset = {
   windowMs: 60 * 1000,
   limit: 120,
