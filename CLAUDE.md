@@ -10,11 +10,11 @@ Monorepo with two independent npm projects: `backend/` (Express 5 + TypeScript +
 
 ## Commands
 
-The supported way to run everything is Docker Compose (requires `.env`, copied from `.env.example`). Never run both compose files at once — they share ports and container names. With `NODE_ENV=production` (the packaged compose) the backend refuses to start if `JWT_SECRET` is the default or shorter than 32 chars, or if `SMTP_HOST` is missing (`configuration/env-constants/env.ts`); without `SMTP_HOST` in dev the e-mail verification codes are only logged. Other SMTP vars: `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
+The supported way to run everything is Docker Compose (requires `.env`, copied from `.env.example`). Never run both compose files at once — they share ports and container names. With `NODE_ENV=production` (the packaged compose) the backend refuses to start if `JWT_SECRET` is the default or shorter than 32 chars, or if `SMTP_HOST` is missing (`configuration/env-constants/env.ts`); without `SMTP_HOST` in dev the e-mail verification codes are only logged. The packaged compose has no MongoDB service; `MONGO_URI` must point to an external Mongo (e.g. Atlas). Only the dev compose runs a local `mongo` container. In the packaged compose Nginx serves HTTPS on 443 (80 only redirects) with a Cloudflare Origin Certificate mounted from `certs/origin.pem` and `certs/origin.key` (git-ignored; a self-signed pair works locally), restores the visitor IP from `CF-Connecting-IP` (`frontend/nginx/cloudflare-realip.conf`) and overwrites `X-Forwarded-For` with it, so the backend's `trust proxy` of 1 sees the real client; the API is published only on `127.0.0.1:3000`. `scripts/backup-mongo.sh` (repo root, run from cron on the server) dumps `MONGO_URI` from `.env` with `mongodump` in a `mongo:7` container into `$BACKUP_DIR` and prunes old archives. Other SMTP vars: `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
 
 ```bash
 docker compose -f docker-compose.dev.yml up --build   # dev: hot reload, catalog at :5173, API at :3000
-docker compose up --build                             # packaged: Nginx build at :80
+docker compose up --build                             # packaged: Nginx build, HTTPS at :443 (:80 redirects), needs certs/
 ```
 
 Backend (`cd backend`):

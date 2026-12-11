@@ -23,8 +23,9 @@ RUN npm run build
 FROM nginx:alpine AS production
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx/cloudflare-realip.conf /etc/nginx/snippets/cloudflare-realip.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 80 443
 
 CMD ["nginx", "-g", "daemon off;"]

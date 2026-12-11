@@ -110,3 +110,51 @@ describe("Quando o rate limit protege as rotas públicas", () => {
     expect(blocked.body).toEqual({ error: RATE_LIMIT_MESSAGE });
   });
 });
+
+describe("Quando a requisição chega pelo proxy reverso com X-Forwarded-For", () => {
+  const credentials = {
+    email: "inexistente@amcg.org",
+    senha: "senha123",
+  };
+
+  function createProxiedApp() {
+    return createTestApp({
+      rateLimits: {
+        login: { windowMs: 60_000, limit: 1 },
+      },
+    });
+  }
+
+  it("Deve contar o limite de login separadamente para cada IP de cliente", async () => {
+    const app = createProxiedApp();
+
+    const primeiroCliente = await request(app)
+      .post("/api/usuarios/login")
+      .set("X-Forwarded-For", "203.0.113.10")
+      .send(credentials);
+    const segundoCliente = await request(app)
+      .post("/api/usuarios/login")
+      .set("X-Forwarded-For", "203.0.113.20")
+      .send(credentials);
+
+    expect(primeiroCliente.status).toBe(401);
+    expect(segundoCliente.status).toBe(401);
+  });
+
+  it("Deve responder 429 quando o mesmo IP de cliente excede o limite de login", async () => {
+    const app = createProxiedApp();
+
+    const primeira = await request(app)
+      .post("/api/usuarios/login")
+      .set("X-Forwarded-For", "203.0.113.10")
+      .send(credentials);
+    const bloqueada = await request(app)
+      .post("/api/usuarios/login")
+      .set("X-Forwarded-For", "203.0.113.10")
+      .send(credentials);
+
+    expect(primeira.status).toBe(401);
+    expect(bloqueada.status).toBe(429);
+    expect(bloqueada.body).toEqual({ error: RATE_LIMIT_MESSAGE });
+  });
+});

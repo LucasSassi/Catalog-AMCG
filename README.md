@@ -46,7 +46,7 @@ O objetivo do projeto é encurtar a distância entre os pequenos produtores e os
 - **Banco de Dados:** MongoDB (Mongoose)
 - **Testes:** Jest (backend)
 - **Integração:** API do WhatsApp (`https://wa.me/`)
-- **Containers:** Docker Compose (frontend, backend, MongoDB)
+- **Containers:** Docker Compose (frontend, backend; MongoDB só no desenvolvimento)
 
 Arquitetura: [`docs/BACKEND_ARCHITECTURE.md`](docs/BACKEND_ARCHITECTURE.md) · [`docs/FRONTEND_ARCHITECTURE.md`](docs/FRONTEND_ARCHITECTURE.md).
 
@@ -61,7 +61,7 @@ Há dois arquivos Compose. **Não suba os dois ao mesmo tempo** (eles usam as me
 | Arquivo | Para que serve | Catálogo |
 | -------- | -------------- | -------- |
 | `docker-compose.dev.yml` | Programar: `npm run dev` nos containers, o código recarrega ao salvar | http://localhost:5173 |
-| `docker-compose.yml` | Empacotado: build + Nginx, como o sistema sobe “de verdade” | http://localhost |
+| `docker-compose.yml` | Empacotado: build + Nginx com HTTPS, como o sistema sobe “de verdade” | https://localhost |
 
 ### Primeira vez
 
@@ -155,11 +155,25 @@ Para parar:
 docker compose -f docker-compose.dev.yml down
 ```
 
-Os dados do Mongo ficam no volume `mongo_data`.
+No compose de desenvolvimento, os dados do Mongo ficam no volume `mongo_data`.
 
 ### Empacotado (build + Nginx)
 
 O backend empacotado roda com `NODE_ENV=production` e **não sobe** se o `JWT_SECRET` do `.env` for o valor de exemplo ou tiver menos de 32 caracteres, nem se `SMTP_HOST` estiver vazio. Gere um segredo com `openssl rand -base64 48` e preencha as variáveis `SMTP_*` antes de subir.
+
+O compose empacotado **não sobe MongoDB**: o `MONGO_URI` do `.env` deve apontar para um Mongo externo, como o MongoDB Atlas (ex.: `mongodb+srv://usuario:senha@cluster.xxxxx.mongodb.net/catalog_amcg?retryWrites=true&w=majority`). No Atlas, libere o IP do servidor em **Network Access**.
+
+O Nginx serve o site em HTTPS (porta 443) e a porta 80 só redireciona para `https://`. Ele exige o certificado em `certs/origin.pem` e a chave em `certs/origin.key` na raiz do projeto (a pasta `certs/` não vai para o Git):
+
+- **Produção:** na Cloudflare, **SSL/TLS → Origin Server → Create certificate** para `catalogo.amcg.com.br`; salve o certificado como `certs/origin.pem` e a chave privada como `certs/origin.key`. O registro DNS fica com proxy (nuvem laranja) e o modo SSL da zona `amcg.com.br` não precisa ser alterado. O Nginx usa o cabeçalho `CF-Connecting-IP` para repassar à API o IP real do visitante.
+- **Teste local:** gere um certificado autoassinado (o navegador vai avisar que não é confiável):
+
+```bash
+mkdir -p certs
+openssl req -x509 -nodes -newkey rsa:2048 -days 365 -keyout certs/origin.key -out certs/origin.pem -subj "/CN=localhost"
+```
+
+Sem `certs/origin.pem` e `certs/origin.key` o container do frontend não sobe (fica reiniciando); o erro aparece em `docker compose logs frontend`.
 
 Primeira vez ou depois de mudar código que entra na imagem:
 
@@ -175,12 +189,30 @@ docker compose up
 
 | Serviço | URL |
 | -------- | --- |
-| Catálogo | http://localhost |
-| Entrar / criar conta | http://localhost/minha-conta/login |
-| API (health) | http://localhost:3000/api/health |
-| Catálogo público (API) | http://localhost:3000/api/produtos/catalogo |
+| Catálogo | https://localhost |
+| Entrar / criar conta | https://localhost/minha-conta/login |
+| API (health) | https://localhost/api/health |
+| Catálogo público (API) | https://localhost/api/produtos/catalogo |
+
+A API só é publicada em `127.0.0.1:3000` (acesso local no servidor, para depuração); de fora, ela é acessada pelo Nginx em `/api`.
 
 Para parar: `docker compose down`.
+
+#### Backup do MongoDB
+
+`scripts/backup-mongo.sh` lê o `MONGO_URI` do `.env` da raiz, roda o `mongodump` num container `mongo:7` e grava `catalog-amcg-AAAA-MM-DD_HHMM.archive.gz` em `~/backups/catalog-amcg` (mude com `BACKUP_DIR`). Backups com mais de 14 dias são apagados (mude com `BACKUP_RETENCAO_DIAS`). Para rodar todo dia às 3h, adicione ao crontab do root no servidor (`crontab -e` como root; só o root pode gravar em `/var/log`):
+
+```bash
+0 3 * * * bash /caminho/Catalog-AMCG/scripts/backup-mongo.sh >> /var/log/backup-mongo.log 2>&1
+```
+
+Guarde cópias fora do servidor. Para restaurar um arquivo (com `MONGO_URI` exportado no shell):
+
+```bash
+docker run --rm -i -e MONGO_URI mongo:7 sh -c 'mongorestore --uri="$MONGO_URI" --archive --gzip' < catalog-amcg-AAAA-MM-DD_HHMM.archive.gz
+```
+
+> **Atenção:** com `--drop` (`mongorestore --uri="$MONGO_URI" --archive --gzip --drop`) as coleções existentes são apagadas e substituídas pelo conteúdo do backup. Sem `--drop`, documentos com o mesmo `_id` não são sobrescritos.
 
 ---
 

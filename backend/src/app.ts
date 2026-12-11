@@ -57,6 +57,7 @@ export interface CreateAppOptions {
 export function createApp(options: CreateAppOptions): Express {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", 1);
   const usuarioService =
     options.usuarioService ?? createUsuarioService(options.jwtSecret);
   const produtorService =

@@ -7,3 +7,4 @@ dist-scripts
 npm-debug.log*
 backend/scripts/dados-planilha/
 design/
+certs/
